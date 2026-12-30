@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2020 Tokyo Institute of Technology
+ * Copyright (C) 2014-2026 Institute of Science Tokyo
  */
 
 //============================================================================//
@@ -8,7 +8,7 @@
 //
 //  Class Name : PDBEntry
 //
-//  Contact address : Tokyo Institute of Technology, AKIYAMA Lab.
+//  Contact address : Institute of Science Tokyo, AKIYAMA Lab.
 //
 //============================================================================//
 

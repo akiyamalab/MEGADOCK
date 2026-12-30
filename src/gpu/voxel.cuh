@@ -1,8 +1,8 @@
 #pragma once
-// MEGADOCK GPU kernels. Derived from Tokyo Institute of Technology, 2020.
+// Derived from the 2020 MEGADOCK GPU kernels.
 
 /*
- * Copyright (C) 2020 Tokyo Institute of Technology
+ * Copyright (C) 2014-2026 Institute of Science Tokyo
  */
 
 //============================================================================//
@@ -11,7 +11,7 @@
 //
 //  voxel.cuh
 //
-//  Contact address : Tokyo Institute of Technology, AKIYAMA Lab.
+//  Contact address : Institute of Science Tokyo, AKIYAMA Lab.
 //
 //============================================================================//
 

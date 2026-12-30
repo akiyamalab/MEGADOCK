@@ -1,5 +1,6 @@
 #pragma once
-// MEGADOCK GPU kernels. Derived from Tokyo Institute of Technology, 2020.
+// Derived from the 2020 MEGADOCK GPU kernels.
+// Copyright (C) 2014-2026 Institute of Science Tokyo
 
 __device__ __constant__ int md_ymajor;
 template<int N> __device__ __forceinline__ int md_src(int x,int row){
