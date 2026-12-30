@@ -39,7 +39,7 @@ DEVICE := $(CUDA) -std=c++17 -Xcompiler -fno-strict-aliasing $(NVCCFLAGS)
 DEPS = -MMD -MP -MF $(@:.o=.d) -MT $@
 
 # Compile the same entry point and FFT code as C++ or CUDA.
-SOURCES := control.cpp cpu_time.cpp docking.cpp parameter.cpp pdb_entry.cpp \
+SOURCES := control.cpp cpu_time.cpp docking.cpp parameter.cpp pdb_entry.cpp mmcif.cpp \
            protein.cpp receptor.cpp ligand.cpp fft_process.cu main.cu
 CPU := work/build/cpu
 GPU := work/build/gpu
@@ -70,8 +70,9 @@ megadock-gpu megadock-dp megadock-gpu-dp: %: bin/% | tools
 	ln -sf $< $@
 decoygen calcrg: %: bin/%
 	ln -sf $< $@
-bin/decoygen bin/calcrg: bin/%: src/%.cpp $(CPU)/.config | bin
-	$(CXX) $(CPPFLAGS) $(HOST) $(LDFLAGS) -o $@ $< -lm $(LDLIBS)
+bin/decoygen: $(CPU)/mmcif.cpp.o
+bin/decoygen bin/calcrg: bin/%: $(CPU)/%.cpp.o | bin
+	$(CXX) $(HOST) $(LDFLAGS) -o $@ $^ -lm $(LDLIBS)
 
 bin/megadock-cpu: $(CPU_OBJ) $(LIB) | bin
 	$(CXX) -fopenmp $(LDFLAGS) -o $@ $^ -lm $(LDLIBS)
@@ -128,6 +129,7 @@ $(LIB): $(FFT_OBJ)
 test: cpu
 	$(PYTHON) tests/cli.py
 	$(PYTHON) tests/pdb_input.py
+	$(PYTHON) tests/mmcif_input.py
 	$(PYTHON) tests/decoygen.py
 	$(PYTHON) tests/ppiscore.py
 
@@ -154,3 +156,4 @@ allclean: clean
 	rm -rf obj_cs obj_gs obj_cm obj_gm
 
 -include $(CPU_OBJ:.o=.d) $(GPU_OBJ:.o=.d) $(FFT_OBJ:.o=.d) $(MPI_DEPS:.o=.d)
+-include $(CPU)/decoygen.cpp.d $(CPU)/calcrg.cpp.d

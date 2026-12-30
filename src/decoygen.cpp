@@ -11,6 +11,7 @@
 //
 //==================================================================//
 
+#include "mmcif.h"
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -106,6 +107,16 @@ Pose read_pose(const std::string &path, int rank)
 
 std::string transform_ligand(const std::string &path, const Pose &p)
 {
+    auto transform = [&](const std::array<double, 3> &xyz) {
+        float tx1, ty1, tz1, tx2, ty2, tz2;
+        rotateAtom(xyz[0]-p.l1, xyz[1]-p.l2, xyz[2]-p.l3, &tx1, &ty1, &tz1, p.rand1, p.rand2, p.rand3);
+        rotateAtom(tx1, ty1, tz1, &tx2, &ty2, &tz2, p.a1, p.a2, p.a3);
+        return std::array<float, 3>{tx2 - p.t1 * p.spacing + p.r1,
+                                    ty2 - p.t2 * p.spacing + p.r2,
+                                    tz2 - p.t3 * p.spacing + p.r3};
+    };
+    if (mmcif::has_extension(path)) return mmcif::transform_atoms(path, transform);
+
     std::ifstream file(path);
     if (!file) throw std::runtime_error("cannot open ligand PDB " + path);
     std::string line, result;
@@ -121,12 +132,7 @@ std::string transform_ligand(const std::string &path, const Pose &p)
                 throw std::runtime_error("invalid coordinates in " + path +
                                          " at line " + std::to_string(line_number));
             }
-            float tx1, ty1, tz1, tx2, ty2, tz2;
-            rotateAtom(x-p.l1, y-p.l2, z-p.l3, &tx1, &ty1, &tz1, p.rand1, p.rand2, p.rand3);
-            rotateAtom(tx1, ty1, tz1, &tx2, &ty2, &tz2, p.a1, p.a2, p.a3);
-            const float dx = tx2 - p.t1 * p.spacing + p.r1;
-            const float dy = ty2 - p.t2 * p.spacing + p.r2;
-            const float dz = tz2 - p.t3 * p.spacing + p.r3;
+            const auto [dx, dy, dz] = transform({x, y, z});
             char coords[25];
             if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(dz) ||
                 std::snprintf(coords, sizeof(coords), "%8.3f%8.3f%8.3f", dx, dy, dz) != 24) {
@@ -151,7 +157,8 @@ std::string transform_ligand(const std::string &path, const Pose &p)
 int main(int argc, char **argv)
 {
     if (argc != 5) {
-        std::cerr << "Usage: " << argv[0] << " output.pdb ligand.pdb docking.out rank\n";
+        std::cerr << "Usage: " << argv[0] << " output ligand docking.out rank\n"
+                  << "Use the same format for output and ligand: PDB or mmCIF (.cif, .mmcif).\n";
         return 2;
     }
     int rank;
@@ -163,6 +170,8 @@ int main(int argc, char **argv)
     }
     try {
         const std::string out = argv[1];
+        if (mmcif::has_extension(out) != mmcif::has_extension(argv[2]))
+            throw std::runtime_error("output and ligand must have the same format (PDB or .cif/.mmcif)");
         // Validate the complete input before opening or truncating any output.
         const auto decoy = transform_ligand(argv[2], read_pose(argv[3], rank));
         if (std::filesystem::exists(out) &&

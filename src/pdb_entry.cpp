@@ -13,6 +13,8 @@
 //============================================================================//
 
 #include "pdb_entry.h"
+#include "mmcif.h"
+#include <stdexcept>
 #include <cmath>
 #include <cstdlib>
 
@@ -37,13 +39,37 @@ bool is_hydrogen(const string &line)
 void PDBEntry::pdb_read()
 //============================================================================//
 {
-    string    pdb, atomtype;
-    vector<float> coordinate0[3];
-
 #ifdef DEBUG
     cout << "Input file = " << _Input_file << endl;
 #endif
 
+    _Coordinate.clear();
+    _Atom_type.clear();
+    if (mmcif::has_extension(_Input_file)) {
+        try {
+            mmcif::read_atoms(_Input_file, [&](const mmcif::Atom &atom) {
+                if (atom.hydrogen) return;
+                _Atom_type.push_back(atom.name + " " + atom.residue);
+                for (double x : atom.xyz) _Coordinate.push_back(static_cast<float>(x));
+            });
+        } catch (const std::runtime_error &e) {
+            cerr << "[ERROR] " << e.what() << endl;
+            exit(1);
+        }
+    } else {
+        read_pdb_records();
+    }
+
+    _Num_atoms = _Atom_type.size();
+    if (_Num_atoms == 0) {
+        cerr << "[ERROR] " << _Input_file << ": No non-hydrogen ATOM or HETATM records" << endl;
+        exit(1);
+    }
+}
+
+void PDBEntry::read_pdb_records()
+{
+    string pdb, atomtype;
     ifstream Input(_Input_file.c_str(),ios::in);
     if( !Input ) {
         cerr << "[ERROR] PDB file [" << _Input_file << "] not open!!" << endl;
@@ -78,37 +104,12 @@ void PDBEntry::pdb_read()
             if (end == field.c_str() || !std::isfinite(value) ||
                 field.find_first_not_of(' ', end - field.c_str()) != string::npos)
                 invalid("Invalid PDB coordinate in columns 31-54");
-            coordinate0[axis].push_back(value);
+            _Coordinate.push_back(value);
         }
-        atomtype = pdb.substr(11,10);
+        // Column 17 is the alternate location, not part of the atom type.
+        atomtype = pdb.substr(12, 4) + " " + pdb.substr(17, 4);
         _Atom_type.push_back(erase_space(atomtype));
     }
-
-    Input.close();
-
-    _Num_atoms = coordinate0[0].size();
-    if (_Num_atoms == 0) {
-        cerr << "[ERROR] " << _Input_file << ": No non-hydrogen ATOM or HETATM records" << endl;
-        exit(1);
-    }
-
-    _Coordinate = new float[3*_Num_atoms];
-    if( !_Coordinate ) {
-        cerr << "[ERROR] Out of memory. Number of atomic coordinates*3(x,y,z) = ("
-             << 3*_Num_atoms << ") for (_Coordinate) in pdb_entry.cpp!!\n";
-        exit(1);
-    }
-
-    for( int i = 0 ; i < _Num_atoms ; i++ ) {
-        float coord[3];
-
-        for( int j = 0 ; j < 3 ; j++ ) {
-            coord[j] = coordinate0[j][i];
-        }
-        coordinate(i,coord);
-    }
-
-    return;
 }
 
 //============================================================================//

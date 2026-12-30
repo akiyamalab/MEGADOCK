@@ -1050,7 +1050,7 @@ void Docking::output_calc_time_log()
     }
 
     ipl   = lfile.rfind(".");
-    lfile = lfile.substr(0,ipr);
+    lfile = lfile.substr(0,ipl);
 
     const float t_total = _cputime->t1_initialize
                           +_cputime->t2_receptor_process

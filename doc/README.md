@@ -26,7 +26,7 @@ Other Commands:
 
 | Command    | Note
 | :-         | :-
-| `decoygen` | [Generate decoy pdb files from docking output](#generate-decoy-from-docking-output)
+| `decoygen` | [Generate PDB or mmCIF files from docking output](#generate-decoy-from-docking-output)
 | `block`    | [Blocking target residues](#blocking-target-residues)
 | `ppiscore` | [Protein-Protein interaction prediction](#protein-protein-interaction-prediction)
 
@@ -39,7 +39,7 @@ Target Environments:
   - (c) Compile for GPU node (GPU)
   - (d) Compile for CPU node (only thread parallelization)
 
-Pass the receptor and ligand PDB files to `-R` and `-L`, respectively.
+Pass the receptor and ligand structures to `-R` and `-L`, respectively.
 Use `-o` for the output filename. Run the command for your build from the
 repository root.
 
@@ -57,12 +57,34 @@ For the optimized single-GPU path, set `MD_NATIVE_TABLE=1` and pass
 `-G 1 -T 1 -t 1`. With extra CPU workers, MEGADOCK distributes rotations
 across workers and can select a different path. See the [FFT settings](BUILD.md#fft-selection).
 
+## PDBx/mmCIF input
+
+The current source build reads PDB and text PDBx/mmCIF on CPU and GPU.
+Use `.cif` or `.mmcif` (case-insensitive) for mmCIF. Decompress `.gz` files
+first. The formats can differ between partners and between rows of an MPI
+job table. No conversion or additional library is required.
+
+```sh
+./megadock -R receptor.cif -L ligand.mmcif -o dock.out
+./decoygen pose.cif ligand.mmcif dock.out 1
+```
+
+MEGADOCK uses the first model in the first `_atom_site` table. It reads
+all chains, including alternate positions and `HETATM` records, and skips
+hydrogen for docking. Prepare the desired chains and remove any unwanted
+solvent or alternate positions before docking. The reader uses
+`auth_atom_id` and `auth_comp_id` for scoring, falling back to
+`label_atom_id` and `label_comp_id` when the corresponding value is missing.
+In both formats, alternate location IDs are excluded from atom type lookup.
+This corrects the scoring of PDB records with a nonblank column 17 in 4.2.0.
+The separate `block` script accepts PDB only.
+
 ## Parameters for docking calculation
 
 | Required            | Note
 | :-------------------| :-
-| `-R [filename]`     | receptor pdb file (input)
-| `-L [filename]`     | ligand pdb file (input)
+| `-R [filename]`     | receptor structure (PDB or mmCIF)
+| `-L [filename]`     | ligand structure (PDB or mmCIF)
 
 
 | Optional                  | default       | Note
@@ -171,6 +193,13 @@ The `.out` file has four header lines followed by one row per prediction.
 Each row records three rotation angles, three translations in voxel units
 relative to the receptor center, and the docking score. `decoygen` applies
 the transformation at a chosen rank to the original ligand coordinates.
+
+Use the same format for the output and the original ligand. For an mmCIF
+ligand, [write a `.cif` or `.mmcif` file](#pdbxmmcif-input). It contains
+the transformed first model's `_atom_site` table, including the original
+chain IDs and any hydrogen atoms. Other categories are omitted. Load the
+receptor and pose as separate structures in your viewer. The `cat` examples
+below apply only to PDB files.
 
 ## Generate the top-ranked decoy
 
@@ -310,7 +339,8 @@ variance raises `ValueError`. File access errors raise `OSError`.
 ## Hydrogen atoms
 
 MEGADOCK skips atoms identified as hydrogen when reading docking inputs.
-The PDB element field (columns 77 and 78) takes precedence. When the field
+The PDB element field (columns 77 and 78) or mmCIF `_atom_site.type_symbol`
+takes precedence. When the field
 is absent or blank, the reader uses conventional atom names. Fill in the
 element field to avoid ambiguity. `decoygen` transforms existing ligand
 coordinates without adding hydrogen atoms. `ppiscore` reads no coordinates.

@@ -159,7 +159,7 @@ make -j2 test
 make -j2 check
 ```
 
-`make test` では、付属データを使ったドッキング計算、スカラー版FFTの動作、コマンドライン引数の処理、元素欄を省略したPDBファイルの読み込み、`decoygen` の動作を確認します。`ppiscore` も毎回、外部スコアファイルを使う場合と使わない場合の両方でテストします。
+`make test` では、付属データを使ったドッキング計算、スカラー版FFTの動作、コマンドライン引数の処理、元素欄を省略したPDBファイルの読み込みを確認します。同じ構造をPDB形式とmmCIF形式で読み込んだときのドッキング結果と、`decoygen` で変換した座標も比較します。`ppiscore` は、外部スコアファイルを使う場合と使わない場合の両方でテストします。
 
 `make check` では、FFTの計算結果を数値的に検証します。このテストには、AVX2版またはAVX-512版を実行できるCPUが必要です。
 
@@ -177,6 +177,7 @@ python3 tests/mpi_smoke.py
 ```sh
 make -j2 cpu gpu SM=75
 python3 tests/cli.py --gpu
+python3 tests/mmcif_input.py --binary ./megadock-gpu
 ```
 
 GPUでテストを実行するには、単一ノード用のCPU版とGPU版の両方に加えて、利用可能なCUDA対応GPUが必要です。
@@ -185,6 +186,7 @@ GPUを搭載していないマシンでも、CUDAランタイムがあれば、�
 
 ```sh
 python3 tests/cli.py --gpu-host-only
+python3 tests/mmcif_input.py --binary ./megadock-gpu --gpu-host-only
 make -j2 mpi-gpu SM=75
 python3 tests/mpi_smoke.py --binary ./megadock-gpu-dp --gpu-host-only
 ```
