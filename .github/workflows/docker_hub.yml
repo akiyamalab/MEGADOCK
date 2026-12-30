@@ -1,5 +1,5 @@
 name: Docker Hub
-run-name: ${{ inputs.publish && 'Publish' || 'Test' }} MEGADOCK ${{ inputs.version }} containers
+run-name: ${{ inputs.publish && 'Publish' || 'Test' }} MEGADOCK ${{ inputs.version }} containers for ${{ inputs.namespace }}/megadock
 
 on:
   workflow_dispatch:
@@ -8,6 +8,11 @@ on:
         description: 'GitHub release tag to build'
         required: true
         default: '4.2.0'
+        type: string
+      namespace:
+        description: 'Docker Hub namespace (akiyamalab or the configured Docker ID)'
+        required: true
+        default: 'akiyamalab'
         type: string
       publish:
         description: 'Push versioned images and update cpu, gpu and latest on Docker Hub'
@@ -27,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      IMAGE: akiyamalab/megadock
+      IMAGE: ${{ inputs.namespace }}/megadock
       VERSION: ${{ inputs.version }}
     steps:
       - name: Check the requested release
@@ -35,6 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9_-]*/megadock$ ]]
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$VERSION"
 
@@ -75,6 +81,10 @@ jobs:
           set -euo pipefail
           : "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME in Actions secrets or variables}"
           : "${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN in Actions secrets}"
+          if [[ "$IMAGE" != "akiyamalab/megadock" && "$IMAGE" != "$DOCKERHUB_USERNAME/megadock" ]]; then
+            echo "Choose akiyamalab or the configured Docker ID as the namespace." >&2
+            exit 1
+          fi
           mkdir -m 700 -p "$DOCKER_CONFIG"
           trap 'docker logout >/dev/null 2>&1 || true' EXIT
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
