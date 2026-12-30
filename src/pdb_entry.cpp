@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2020 Tokyo Institute of Technology
+ * Copyright (C) 2014-2026 Institute of Science Tokyo
  */
 
 //============================================================================//
@@ -8,11 +8,30 @@
 //
 //  Class Name : PDBEntry
 //
-//  Contact address : Tokyo Institute of Technology, AKIYAMA Lab.
+//  Contact address : Institute of Science Tokyo, AKIYAMA Lab.
 //
 //============================================================================//
 
 #include "pdb_entry.h"
+#include <cmath>
+#include <cstdlib>
+
+namespace {
+// Columns 77-78 take priority. Some writers stop after coordinates or B factors.
+bool is_hydrogen(const string &line)
+{
+    if (line.size() > 76) {
+        const string element = line.substr(76, 2);
+        if (element.find_first_not_of(' ') != string::npos)
+            return element == " H" || element == "H " || element == "H";
+    }
+    // One-letter elements are aligned in column 14, possibly after a digit.
+    // Do not interpret left-aligned HETATM names such as HG as hydrogen.
+    if (line[12] == ' ' || (line[12] >= '0' && line[12] <= '9'))
+        return line[13] == 'H';
+    return line[0] == 'A' && line[12] == 'H' && line[15] != ' ';
+}
+}
 
 //============================================================================//
 void PDBEntry::pdb_read()
@@ -31,29 +50,47 @@ void PDBEntry::pdb_read()
         exit(1);
     }
 
-    while(1) {
-        if( !getline(Input,pdb) ) break;
+    size_t line_number = 0;
+    while (getline(Input, pdb)) {
+        ++line_number;
+        if (!pdb.empty() && pdb.back() == '\r') pdb.pop_back();
 #ifdef DEBUG2
         cout << pdb << endl;
 #endif
 
-        if( pdb.substr(0,6) == "ATOM  " || pdb.substr(0,6) == "HETATM" ) {
-            if( pdb.substr(76,2) == " H" ) {
-                printf("# This PDB file contains hydrogen atom. MEGADOCK skips hydrogen atom line.\n");
-            } else {
-                coordinate0[0].push_back(atof(pdb.substr(30,8).c_str()));
-                coordinate0[1].push_back(atof(pdb.substr(38,8).c_str()));
-                coordinate0[2].push_back(atof(pdb.substr(46,8).c_str()));
-
-                atomtype = pdb.substr(11,10);
-                _Atom_type.push_back(erase_space(atomtype));
-            }
+        if (pdb.compare(0, 6, "ATOM  ") && pdb.compare(0, 6, "HETATM")) continue;
+        auto invalid = [&](const char *reason) {
+            cerr << "[ERROR] " << _Input_file << ":" << line_number << ": " << reason << endl;
+            exit(1);
+        };
+        if (pdb.size() < 54) invalid("Truncated PDB record, expected coordinates through column 54");
+        if (pdb.substr(12, 4).find_first_not_of(' ') == string::npos)
+            invalid("Missing PDB atom name");
+        if (is_hydrogen(pdb)) {
+            printf("# This PDB file contains hydrogen atom. MEGADOCK skips hydrogen atom line.\n");
+            continue;
         }
+
+        for (int axis = 0; axis < 3; ++axis) {
+            const string field = pdb.substr(30 + 8*axis, 8);
+            char *end;
+            const float value = std::strtof(field.c_str(), &end);
+            if (end == field.c_str() || !std::isfinite(value) ||
+                field.find_first_not_of(' ', end - field.c_str()) != string::npos)
+                invalid("Invalid PDB coordinate in columns 31-54");
+            coordinate0[axis].push_back(value);
+        }
+        atomtype = pdb.substr(11,10);
+        _Atom_type.push_back(erase_space(atomtype));
     }
 
     Input.close();
 
     _Num_atoms = coordinate0[0].size();
+    if (_Num_atoms == 0) {
+        cerr << "[ERROR] " << _Input_file << ": No non-hydrogen ATOM or HETATM records" << endl;
+        exit(1);
+    }
 
     _Coordinate = new float[3*_Num_atoms];
     if( !_Coordinate ) {

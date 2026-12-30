@@ -1,5 +1,7 @@
 # MEGADOCK 4.2.0
 
+[日本語](README_ja.md)
+
 MEGADOCK performs FFT-based protein docking on CPUs and NVIDIA GPUs. It uses
 OpenMP on each node and supports MPI job tables for clusters.
 
@@ -13,6 +15,20 @@ MEGADOCK now includes its CPU and CUDA FFT implementations. **FFTW, cuFFT and
 CUDA Samples are no longer required.** The CPU build runs without CUDA. The
 GPU build still requires the CUDA Toolkit and a compatible NVIDIA driver at
 runtime. The MPI targets additionally require an MPI C++ compiler wrapper.
+
+## GPU performance
+
+On a single NVIDIA Tesla T4, the GPU implementation developed for 4.2.0
+achieved a 3.50× speedup in the docking step. Total docking time fell from
+2,665.88 s to 761.99 s. End-to-end wall time improved by 3.16×, from
+2,808.77 s to 888.57 s.
+
+The comparison used 271 bound pairs from Protein-Protein Docking Benchmark 5.5,
+3,600 rotations per pair and `-G 1 -T 1 -t 1`. Each speedup is the ratio of
+total times across all pairs. We ran the [original code](https://github.com/akiyamalab/MEGADOCK/commit/87c8432494e0b05daaa17f191c15a56a6840a42d)
+and the optimized development build once per pair in separate Colab T4
+sessions. The optimized run used `MD_NATIVE_TABLE=1` and included additional
+validation output. Results depend on hardware, FFT sizes and inputs.
 
 ## Quick start
 
@@ -81,4 +97,4 @@ This software and derivatives are NOT allowed for any commercial use without for
 This work is partially supported by JSPS Grant-in-Aid for Scientific Research (KAKENHI) (A) Grant Number 24240044.
 
 ----
-Copyright © 2014-2022 Akiyama Laboratory, Tokyo Institute of Technology, All Rights Reserved.
+Copyright © 2014-2026 Akiyama Laboratory, Institute of Science Tokyo, All Rights Reserved.

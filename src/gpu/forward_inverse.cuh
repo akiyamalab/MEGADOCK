@@ -1,5 +1,6 @@
 #pragma once
-// MEGADOCK GPU kernels. Derived from Tokyo Institute of Technology, 2020.
+// Derived from the 2020 MEGADOCK GPU kernels.
+// Copyright (C) 2014-2026 Institute of Science Tokyo
 
 // Each block processes 16 adjacent lines in the transposed Y buffer.
 template<int R,int L,int A> __global__ void md_forward_y(const float2 *__restrict__ src,float2 *__restrict__ dst){

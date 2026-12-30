@@ -1,5 +1,6 @@
 #pragma once
-// MEGADOCK GPU kernels. Derived from Tokyo Institute of Technology, 2020.
+// Derived from the 2020 MEGADOCK GPU kernels.
+// Copyright (C) 2014-2026 Institute of Science Tokyo
 
 // Packed real inverse: form twice the complex spectrum of even + i*odd.
 template<int R,int L,bool Fast=false> __global__ void zmax(const float2* __restrict__ in,float* scores,int* indices){
