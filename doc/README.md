@@ -1,5 +1,7 @@
 # MEGADOCK 4.2.0 command guide
 
+[日本語](README_ja.md)
+
 This guide describes the MEGADOCK command line and sample data.
 See the [build guide](BUILD.md) to compile the CPU, GPU or MPI programs.
 
@@ -24,9 +26,9 @@ Other Commands:
 
 | Command    | Note
 | :-         | :-
-| `decoygen` | [Generate decoy pdb files from docking output](#Generate-decoy-from-docking-output)
-| `block`    | [Blocking target residues](#Blocking-target-residues)
-| `ppiscore` | [Protein-Protein interaction prediction](#Protein-Protein-interaction-prediction)
+| `decoygen` | [Generate decoy pdb files from docking output](#generate-decoy-from-docking-output)
+| `block`    | [Blocking target residues](#blocking-target-residues)
+| `ppiscore` | [Protein-Protein interaction prediction](#protein-protein-interaction-prediction)
 
 ----
 
@@ -37,17 +39,11 @@ Target Environments:
   - (c) Compile for GPU node (GPU)
   - (d) Compile for CPU node (only thread parallelization)
 
-## Command example
+Pass the receptor and ligand PDB files to `-R` and `-L`, respectively.
+Use `-o` for the output filename. Run the command for your build from the
+repository root.
 
-```sh
-# (c) GPU single node
-./megadock-gpu -R receptor.pdb -L ligand.pdb -o receptor-ligand.out
-
-# (d) CPU single node
-./megadock -R receptor.pdb -L ligand.pdb -o receptor-ligand.out
-```
-
-### Run small sample
+## Run the bundled sample
 
 ```sh
 # (c) GPU single node
@@ -163,7 +159,7 @@ export OMP_NUM_THREADS=8
 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o sample.out
 
 # e.g.) each MPI process uses 8 OpenMP threads
-mpirun -n 4 -x OMP_NUM_THREADS=8  ./megadock-dp -tb data/SAMPLE.table
+mpirun -n 4 -x OMP_NUM_THREADS=8 ./megadock-dp -tb data/SAMPLE.table
 ```
 
 ----
@@ -171,91 +167,137 @@ mpirun -n 4 -x OMP_NUM_THREADS=8  ./megadock-dp -tb data/SAMPLE.table
 
 # Generate decoy from docking output
 
-Each docking job generates docking output file in which rotation angles (x, y, z) of ligand from the initial structure, numbers of voxel translation (x, y, z) from receptor center coordinate and docking scores are listed.  
+The `.out` file has four header lines followed by one row per prediction.
+Each row records three rotation angles, three translations in voxel units
+relative to the receptor center, and the docking score. `decoygen` applies
+the transformation at a chosen rank to the original ligand coordinates.
 
-If you want to generate decoy pdbfiles, please use `decoygen` command. It is generated together with MEGADOCK binary.
+## Generate the top-ranked decoy
 
-## Command Usage
+Run this entire block from the repository root. It builds the CPU program
+and `decoygen`, uses the bundled files, and prints the path of the fresh
+output directory.
+The subshell stops if a command fails, so a previous run cannot supply a
+stale `dock.out`.
 
 ```sh
-./decoygen [decoy_filename] [used_ligand.pdb] [.outfile] [decoy no.]
+(
+  set -e
+  make -j2 cpu
+  run=$(mktemp -d ./megadock-decoys.XXXXXX)
+  printf '%s\n' "$run"
+  OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
+    -r 24 -N 10 -o "$run/dock.out"
+  ./decoygen "$run/lig.1.pdb" data/1gcq_l.pdb "$run/dock.out" 1
+  cat data/1gcq_r.pdb "$run/lig.1.pdb" > "$run/decoy.1.pdb"
+)
 ```
 
+The four arguments to `decoygen` are positional. Use actual file paths
+without square brackets.
 
-## Command Example
+| Position | Example | Meaning |
+| --- | --- | --- |
+| 1 | `"$run/lig.1.pdb"` | Output PDB of the transformed ligand. Choose a new path distinct from both inputs. |
+| 2 | `data/1gcq_l.pdb` | Original ligand PDB passed to `-L` in this run. |
+| 3 | `"$run/dock.out"` | MEGADOCK result written by `-o` in this run. |
+| 4 | `1` | One-based rank in the result. The example writes ten predictions, so ranks 1 through 10 are valid. |
 
-For example, the megadock output file was generated as `dock.out` using `rec.pdb` as receputer input and `lig.pdb` as ligand output, and you want to **generate 1st ranked decoy**.
+The final `cat` command combines the sample receptor and transformed
+ligand in `decoy.1.pdb`. The receptor is not an argument to `decoygen`.
+
+## Generate every decoy
+
+To generate all complexes instead, replace the `./decoygen` and `cat`
+lines inside the block above with the loop below. It counts the actual
+predictions after the header, so it also works with fewer than the default
+2,000 predictions.
 
 ```sh
-# megadock docking calculation
-megadock -R rec.pdb -L lig.pdb -o dock.out
-
-# generate 1st ranked decoy
-./decoygen lig.1.pdb lig.pdb dock.out 1
-cat rec.pdb lig.1.pdb > decoy.1.pdb
-
-# lig.1.pdb   : rotated and translated lig.pdb
-# decoy.1.pdb : complex pdb file
-```
-
-If you want to generate all decoys;
-
-```sh
-# megadock docking calculation
-megadock -R rec.pdb -L lig.pdb -o dock.out
-
-# generate all decoys
-for i in `seq 1 2000`; do ./decoygen lig.${i}.pdb lig.pdb dock.out $i; cat rec.pdb lig.${i}.pdb > decoy.${i}.pdb; done
+count=$(awk 'NR > 4 && NF {n++} END {print n+0}' "$run/dock.out")
+for i in $(seq 1 "$count")
+do
+  ./decoygen "$run/lig.$i.pdb" data/1gcq_l.pdb "$run/dock.out" "$i"
+  cat data/1gcq_r.pdb "$run/lig.$i.pdb" > "$run/decoy.$i.pdb"
+done
 ```
 
 ----
 
 # Blocking target residues
 
-`block` tool (python script) is to block some residues of a receptor protein from docking.
-If you know that some residues are not in the binding sides, please list their residue numbers and input `block` tool.
-This program changes the name of residues to "BLK" and prints the new pdb on the screen.
+The Python 3 script `block` marks selected receptor residues with the name
+`BLK` and writes the modified PDB to standard output. Supply a PDB file, a
+chain ID and a comma-separated list of residue numbers without spaces.
+A range such as `182-186` includes both endpoints. Blocking applies only to
+receptor residues.
 
 ```sh
-./block [pdbfile] [chain] [target residue list]
-# ex)
-# ./block 1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb
+./block data/1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb
 ```
-
-Target residues list is separated by commas and no spaces.
-You can also use `-` (hyphen): "182-186" means blocking residues of 182, 183, ..., 186.
-Blocked residues are substituted for 'BLK'.
-Updated PDB coordinates are written to "standard output". MEGADOCK can only block receptor residues.
 
 ----
 
 # Protein-Protein interaction prediction
 
-You can calculates the evaluated value of Protein-Protein Interaction scores (PPI score) by using `ppiscore` command which is written in perl script.
+The Perl script `ppiscore` calculates the protein-protein interaction
+score `E` from a MEGADOCK `.out` file. [ZRANK1](http://zdock.umassmed.edu/software/)
+is optional. The script reads scores directly and does not require decoy
+PDB files.
 
-## Command Example
+## Calculate the score without reranking
+
+This short example uses 24 rotations and retains three predictions per
+rotation. It writes and evaluates 72 predictions. With the default 3,600
+rotations and `-t 3`, use `-N 10800` and pass `10800` to `ppiscore` to
+include all predictions.
 
 ```sh
-# 1. Docking calculation using MEGADOCK with `-t=3` option
-megadock -R rec.pdb -L lig.pdb -o dock.out -t 3 -N 10800
-
-# -t: the number of predictions per each rotation
-# -N: the number of output predictions
-
-
-# 2. Output PPI score
-./ppiscore dock.out 10800
+(
+  set -e
+  make -j2 cpu
+  run=$(mktemp -d ./megadock-ppi.XXXXXX)
+  printf '%s\n' "$run"
+  OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
+    -r 24 -t 3 -N 72 -o "$run/dock.out"
+  ./ppiscore "$run/dock.out" 72
+)
 ```
 
-### Note
+The second argument selects the number of predictions to evaluate. It must
+be at least two and cannot exceed the number of prediction rows. The
+selected MEGADOCK scores must have nonzero variance. The script reports
+the first selected score as a z-score relative to the selected scores,
+using their population standard deviation.
 
-`ppiscore` is compatible with re-ranking tools to get better docking candidates (e.g. [ZRANK1](http://zdock.umassmed.edu/software/)) and those tools can be used for the output files of docking calculation using megadock.
-If you want to use such reranking tools, please refer to [our website documentation](http://www.bi.cs.titech.ac.jp/megadock/ppi.html).
+## Use an optional ranking file
 
-For more details about `ppiscore`, please check [our webpage documentation](http://www.bi.cs.titech.ac.jp/megadock/ppi.html) or following references.
+A third argument changes the order used to select predictions. For example,
+`./ppiscore dock.out 72 scores.tsv` reads external scores from `scores.tsv`.
+Use this form only after preparing the file for that exact `dock.out`.
+
+- Supply a tab-separated file without a header, with one row for every
+  prediction in the original `.out` order. Omit the four header lines.
+- Column 1 is a label. The script matches rows by position and ignores this label.
+  Column 2 must contain a finite numeric score. Smaller scores rank first.
+- External scores determine ordering only. The z-score still uses the
+  original MEGADOCK scores from column 7 of the prediction rows. A file
+  with the same format from another method can be read, but the resulting
+  ranking and `E` may differ from those obtained with ZRANK1.
+
+## Hydrogen atoms
+
+MEGADOCK skips atoms identified as hydrogen when reading docking inputs.
+The PDB element field (columns 77 and 78) takes precedence. When the field
+is absent or blank, the reader uses conventional atom names. Fill in the
+element field to avoid ambiguity. `decoygen` transforms existing ligand
+coordinates without adding hydrogen atoms. `ppiscore` reads no coordinates.
+Any separate reranking program has its own input requirements.
+
+See the [PPI score documentation](http://www.bi.cs.titech.ac.jp/megadock/ppi.html)
+and the references below for background.
 
 ----
-
 
 ## References
 

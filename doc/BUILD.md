@@ -1,5 +1,7 @@
 # Building MEGADOCK 4.2.0
 
+[日本語](BUILD_ja.md)
+
 The CPU and GPU programs use the FFT implementations in this repository.
 They do not link FFTW or cuFFT and they do not include headers from CUDA
 Samples. A CPU build needs no CUDA installation.
@@ -60,6 +62,14 @@ Run any of the four programs with `--version` or `-V` alone to check the
 build. For example, `./megadock --version` prints `MEGADOCK 4.2.0`.
 This check needs no input files or GPU. MPI prints the version on rank 0
 and accepts a single rank for this check.
+
+### Troubleshooting a CPU installation
+
+For a single CPU node, run `make cpu` and then `./megadock -h` in the
+repository root. The build does not add the current directory to `PATH`.
+`megadock-dp` is the MPI executable. If the loader still requests
+`libfftw3f.so.3`, rebuild from the 4.2.0 sources and check
+`./megadock --version` to rule out an older executable on `PATH`.
 
 ## Compiler options
 
@@ -155,7 +165,9 @@ python3 tests/cli.py --gpu
 ```
 
 The first target verifies the bundled CPU example, the scalar fallback,
-argument handling and `decoygen`. The numerical checks in `make check`
+argument handling, short PDB records and `decoygen`. If Perl is installed,
+it also checks `ppiscore` with and without an external ranking file.
+The numerical checks in `make check`
 require AVX2 with FMA or the supported AVX-512 features.
 The MPI test needs a launcher with three available slots. The GPU test
 requires both single-node executables and an accessible CUDA device.
