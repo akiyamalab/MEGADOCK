@@ -75,7 +75,7 @@ public:
     }
     virtual void      initialize();
     virtual void      output();
-    virtual void      record_malloc(const int &size) {
+    virtual void      record_malloc(size_t size) {
         m1_current_malloc_size += (long long)size;
         if(m1_current_malloc_size > m2_maximum_malloc_size){
         	m2_maximum_malloc_size = m1_current_malloc_size;
@@ -83,7 +83,7 @@ public:
         //printf(" # %11d bytes allocated, Current alloc size : %11lld [Bytes], Max alloc size : %11lld [Bytes] (%.2f GB)\n"
         //, size, m1_current_malloc_size, m2_maximum_malloc_size, (float)(m2_maximum_malloc_size/1024.0/1024.0/1024.0));
     }
-    virtual void      record_free(const int &size) {
+    virtual void      record_free(size_t size) {
         m1_current_malloc_size -= (long long)size;
         if(m1_current_malloc_size < 0){
         	//printf(" # Allocate memory size error\n");

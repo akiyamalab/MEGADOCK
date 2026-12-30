@@ -39,8 +39,8 @@ protected:
     virtual void  gridtable_11base_normal(int &ngrid,vector<int> &ngrid_table);
     virtual void  gridtable_13base_normal(int &ngrid,vector<int> &ngrid_table);
     virtual void  gridtable_07base_normal(int &ngrid,vector<int> &ngrid_table);
-    virtual void  gridtable_fftw_custom(int &ngrid,vector<int> &ngrid_table);
-    virtual void  gridtable_cufft_custom(int &ngrid,vector<int> &ngrid_table);
+    virtual void  gridtable_cpu_legacy(int &ngrid,vector<int> &ngrid_table);
+    virtual void  gridtable_gpu_legacy(int &ngrid,vector<int> &ngrid_table);
     virtual void  autogridr(const int &ngrid,vector<int> &ngrid_table);
     virtual void  autogridl(const int &ngrid,vector<int> &ngrid_table);
     virtual void  checkgridr();

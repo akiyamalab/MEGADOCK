@@ -69,7 +69,7 @@ void CPUTime::output()
                             t6_data_transfer_in_loop;
 
     //correct the calc-time gap due to parallel calc
-    const float cufft_ligvox_on_GPU_total_idzero = 0.00000000001
+    const float gpu_voxel_time = 0.00000000001
     	                                          + t3_1_1_ligvoxgpu_copy_htod
                                                   + t3_1_2_ligvoxgpu_kernel_init
                                                   + t3_1_3_ligvoxgpu_kernel_fill_core
@@ -78,14 +78,14 @@ void CPUTime::output()
                                                   + t3_1_6_ligvoxgpu_kernel_elec
                                                   + t3_1_7_ligvoxgpu_kernel_set_array;
 
-    //printf(" max:%f, one:%f",t3_1_ligand_voxelization,cufft_ligvox_on_GPU_total_idzero);
-    t3_1_1_ligvoxgpu_copy_htod            *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_2_ligvoxgpu_kernel_init          *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_3_ligvoxgpu_kernel_fill_core     *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_4_ligvoxgpu_kernel_cut_surf      *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_5_ligvoxgpu_kernel_fill_surf     *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_6_ligvoxgpu_kernel_elec          *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
-    t3_1_7_ligvoxgpu_kernel_set_array     *= (t3_1_ligand_voxelization / cufft_ligvox_on_GPU_total_idzero);
+    //printf(" max:%f, one:%f",t3_1_ligand_voxelization,gpu_voxel_time);
+    t3_1_1_ligvoxgpu_copy_htod            *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_2_ligvoxgpu_kernel_init          *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_3_ligvoxgpu_kernel_fill_core     *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_4_ligvoxgpu_kernel_cut_surf      *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_5_ligvoxgpu_kernel_fill_surf     *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_6_ligvoxgpu_kernel_elec          *= (t3_1_ligand_voxelization / gpu_voxel_time);
+    t3_1_7_ligvoxgpu_kernel_set_array     *= (t3_1_ligand_voxelization / gpu_voxel_time);
     
     float t3_docking_total_idzero = 0.00000000001
                                        + t3_1_ligand_voxelization
@@ -101,8 +101,8 @@ void CPUTime::output()
     printf("CPU time (receptor process)   = %8.2f sec. (%4.1f%%)\n",t2_receptor_process               , 100.0*t2_receptor_process               /total_time);
     printf("CPU time (docking)            = %8.2f sec. (%4.1f%%)\n",t3_docking_total                  , 100.0*t3_docking_total                  /total_time);
     printf("  | Ligand voxelization       = %8.2f sec. (%4.1f%%)\n",t3_1_ligand_voxelization          , 100.0*t3_1_ligand_voxelization          /total_time);
-#ifdef CUFFT
-if(cufft_ligvox_on_GPU_total_idzero>0.1){
+#ifdef MD_GPU_FFT
+if(gpu_voxel_time>0.1){
     printf("    | ligvox_copy_htod        = %8.2f sec. (%4.1f%%)\n",t3_1_1_ligvoxgpu_copy_htod        , 100.0*t3_1_1_ligvoxgpu_copy_htod        /total_time);
     printf("    | ligvox_kernel_init      = %8.2f sec. (%4.1f%%)\n",t3_1_2_ligvoxgpu_kernel_init      , 100.0*t3_1_2_ligvoxgpu_kernel_init      /total_time);
     printf("    | ligvox_kernel_fill_core = %8.2f sec. (%4.1f%%)\n",t3_1_3_ligvoxgpu_kernel_fill_core , 100.0*t3_1_3_ligvoxgpu_kernel_fill_core /total_time);

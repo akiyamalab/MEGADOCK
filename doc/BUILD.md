@@ -1,226 +1,169 @@
-# Installation Guide
+# Building MEGADOCK 4.2.0
 
+The CPU and GPU programs use the FFT implementations in this repository.
+They do not link FFTW or cuFFT and they do not include headers from CUDA
+Samples. A CPU build needs no CUDA installation.
 
-## Target Environments
+## Requirements
 
-| Type | Target Env.     | Approach           |
-|:----:|-----------------|--------------------|
-|  (a) | GPU cluster     | GPU + OpenMP + MPI |
-|  (b) | CPU cluster     | OpenMP + MPI       |
-|  (c) | GPU node        | GPU + OpenMP       |
-|  (d) | CPU node        | OpenMP             |
+| Component | CPU | GPU | CPU with MPI | GPU with MPI |
+| --- | :---: | :---: | :---: | :---: |
+| x86-64 Linux, C++17, OpenMP | Yes | Yes | Yes | Yes |
+| GNU Make 4.3 or later, Python 3.9 or later | Yes | Yes | Yes | Yes |
+| CUDA Toolkit with `nvcc` and CUDA runtime | | Yes | | Yes |
+| MPI development headers and `mpicxx` | | | Yes | Yes |
 
+Python generates C++ code during the build using the standard library.
+The auxiliary scripts `block` and `ppiscore` use Python 3 and Perl, respectively.
+The optional `src/contact.py` script is outside the build.
 
-## Requirement
-
-| Library                                                         | GPU cluster | CPU cluster | GPU node | CPU node | Note |
-|:----------------------------------------------------------------|:-----------:|:-----------:|:---:|:---:|:------|
-| [FFTW3](http://www.fftw.org)                                    | yes           | yes           | yes   | yes   | `--enable-float` required ([FAQ](http://www.bi.cs.titech.ac.jp/megadock/faq.html))|
-| MPI (e.g. [OpenMPI](http://www.open-mpi.org))                   | yes           | yes           |     |     |       |
-| [CUDA Toolkit](https://developer.nvidia.com/cuda-zone)          | yes           |             | yes   |     | `ver >= 5.0` required |
-| [CUDA SDK code samples](https://developer.nvidia.com/cuda-zone) | yes           |             | yes   |     | same version as toolkit |
-
-For more detailed build information, please reffer to the [FAQ](http://www.bi.cs.titech.ac.jp/megadock/faq.html) page.
-
-
-## Section Link
-
-Please select appropriate section for your environment:
-
-- [(a) Compile for GPU cluster (GPU & MPI)](#a-compile-for-gpu-cluster-gpu--mpi)
-- [(b) Compile for MPI cluster (MPI)](#b-compile-for-mpi-cluster-mpi)
-- [(c) Compile for GPU node (GPU)](#c-compile-for-gpu-node-gpu)
-- [(d) Compile for CPU node (only thread parallelization)](#d-compile-for-cpu-node-only-thread-parallelization)
-- [Note for compilation](#note-for-compilation)
-----
-
-# (a) Compile for GPU cluster (GPU & MPI)
-
-## 1. Get source code and change directory
+For example, on Ubuntu 24.04 the host tools can be installed with
 
 ```sh
-# from GitHub (clone)
+sudo apt-get update
+sudo apt-get install build-essential python3 git
+# For the MPI targets only
+sudo apt-get install openmpi-bin libopenmpi-dev
+```
+
+For GPU builds, install a [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit)
+that supports your GPU architecture and host compiler. Execution requires a
+compatible NVIDIA driver. A GPU is unnecessary for compilation.
+
+## Choose a target
+
+```sh
 git clone https://github.com/akiyamalab/MEGADOCK.git
 cd MEGADOCK
-
-# from GitHub (zip)
-wget https://github.com/akiyamalab/MEGADOCK/archive/master.zip
-unzip master.zip
-cd MEGADOCK-master
 ```
 
-## 2. Edit Makefile (PATH, options)
+Run one of the following commands in the source directory. Plain `make`
+builds the single-node GPU program and requires the CUDA Toolkit. Use
+`make cpu` or `make USE_GPU=0` on a host without CUDA.
 
-```Makefile
-CUDA_INSTALL_PATH ?= your/cuda/toolkit/install/path # default: /usr/local/cuda
-CUDA_SAMPLES_PATH ?= your/cuda/sdk/install/path     # default: /usr/local/cuda/samples
-FFTW_INSTALL_PATH ?= your/fftw/library/install/path # default: /usr/local
-CPPCOMPILER       ?= g++                            # default: g++ (or icpc, others)
-MPICOMPILER       ?= mpicxx                         # default: mpicxx (or others)
-OPTIMIZATION      ?= -O3                            # 
-OMPFLAG           ?= -fopenmp                       # default: -fopenmp (g++), or -openmp, -qopenmp (intel)
-```
+| Command | Output in the repository root |
+| --- | --- |
+| `make -j2` or `make -j2 gpu SM=75` | `megadock-gpu` |
+| `make -j2 cpu` | `megadock` |
+| `make -j2 mpi-cpu` | `megadock-dp` |
+| `make -j2 mpi-gpu SM=75` | `megadock-gpu-dp` |
+| `make -j2 all SM=75` | Both single-node programs |
+| `make tools` | `decoygen` and `calcrg` |
 
-```Makefile
-USE_GPU := 1
-USE_MPI := 1
-```
+The program targets also build both utilities. Executables in the repository
+root are symbolic links to files under `bin/`. Copy the files from `bin/` if
+installing the programs elsewhere. Build products live under `work/build/`.
+Use `make clean` to remove them and the generated executables. Use
+`make allclean` to also remove object directories from earlier releases.
 
-## 3. generate binary
+Run any of the four programs with `--version` or `-V` alone to check the
+build. For example, `./megadock --version` prints `MEGADOCK 4.2.0`.
+This check needs no input files or GPU. MPI prints the version on rank 0
+and accepts a single rank for this check.
 
-After completion of `make` command, a binary file `megadock-gpu-dp` will be generated.
+## Compiler options
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `USE_GPU` | `1` | Select GPU (`1`) or CPU (`0`) for the default target |
+| `USE_MPI` | `0` | Enable MPI (`1`) for the default target |
+| `CXX` | `g++` | C++ compiler and CUDA host compiler |
+| `MPICXX` | `mpicxx` | MPI compiler wrapper for the driver and final link |
+| `PYTHON` | `python3` | Interpreter for the CPU code generator |
+| `CUDA_HOME` | Derived from `nvcc` | Toolkit root with `include/`, `bin/` and `lib64/` |
+| `NVCC` | `nvcc` on PATH or under `CUDA_HOME/bin` | CUDA compiler |
+| `SM` | `75` | CUDA target, for example `75` or `sm_75` for T4 |
+| `MD_SMALL_BUILD` | `0` | Set to 1 for a shorter development build with SIMD code for 80 and 128 only |
+
+The generated kernels can take several minutes to compile. Lower the job
+count to `-j1` on machines with limited memory. A typical explicit GPU
+configuration is
 
 ```sh
-# build a binary
-make
-
-# see help
-megadock-gpu-dp -h
+make -j2 gpu SM=75 CUDA_HOME=/usr/local/cuda CXX=g++-12
 ```
 
-----
+Choose a matching MPI wrapper when overriding `CXX`. Ensure that the loader
+can find `libcudart` for GPU binaries and the MPI runtime for distributed
+binaries. For example, if your toolkit is installed under `/usr/local/cuda`,
+add `/usr/local/cuda/lib64` to the runtime library search path if needed.
 
-# (b) Compile for MPI cluster (MPI)
-
-
-## 1. Get source code and change directory
+## Run a short sample
 
 ```sh
-# from GitHub (clone)
-git clone https://github.com/akiyamalab/MEGADOCK.git
-cd MEGADOCK
+OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
+  -r 24 -N 10 -o cpu.out
 
-# from GitHub (zip)
-wget https://github.com/akiyamalab/MEGADOCK/archive/master.zip
-unzip master.zip
-cd MEGADOCK-master
+MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+  -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
+
+OMP_NUM_THREADS=1 mpiexec -n 2 ./megadock-dp -tb data/SAMPLE.table -r 3 -N 1
+OMP_NUM_THREADS=1 mpiexec -n 2 ./megadock-gpu-dp -tb data/SAMPLE.table -r 3 -N 1
 ```
 
-## 2. Edit Makefile (PATH, options)
+Choose the example matching the binary you built. MPI uses one coordinator
+and at least one worker. The sample table uses paths relative to the repository
+root. See the [command reference](README.md) for more examples.
 
-```Makefile
-FFTW_INSTALL_PATH ?= your/fftw/library/install/path # default: /usr/local
-CPPCOMPILER       ?= g++                            # default: g++ (or icpc, others)
-MPICOMPILER       ?= mpicxx                         # default: mpicxx (or others)
-OPTIMIZATION      ?= -O3                            # 
-OMPFLAG           ?= -fopenmp                       # default: -fopenmp (g++), or -openmp, -qopenmp (intel)
-```
+## FFT selection
 
-```Makefile
-USE_GPU := 0
-USE_MPI := 1
-```
+The CPU build generates AVX2 and AVX-512 kernels and selects a supported
+implementation at runtime. AVX2 requires FMA. The AVX-512 path also requires
+AVX-512F and AVX-512DQ. CPUs without the required features and lengths without
+a generated kernel use the scalar mixed-radix implementation.
+Set `MD_HOST_SIMD=0` to check the scalar path or `MD_HOST_ISA=avx2` to test
+AVX2 on a supported host. OpenMP parallelizes rotations. Each additional
+worker can increase the memory needed for the 3-D grids.
 
-## 3. generate binary
+The CUDA implementation includes specialized lengths and a general
+mixed-radix fallback. The GPU FFT accepts even lengths up to 1024, subject
+to available memory. Both CPU and GPU programs accept `-F 0` for automatic
+selection. Explicit positive lengths must be even and large enough for the
+input. FFT memory use grows with the cube of the length.
 
-After completion of `make` command, a binary file `megadock-dp` will be generated.
+For one GPU and one worker with `-t 1`, `MD_NATIVE_TABLE=1` enables automatic
+padding to selected FFT lengths between 80 and 256. The spatial grid stays
+unchanged. An explicit positive `-F` or detailed output with `-O` disables
+this padding. Tesla T4 has additional tuned kernels for selected lengths
+from 128 through 256. The GPU path for `-t` greater than one retains one
+candidate per reduction block before selecting the highest scores. Floating
+point roundoff can change scores or the ordering of closely ranked results.
+
+## Migration from the previous build
+
+- Plain `make` retains the previous defaults of `USE_GPU=1` and `USE_MPI=0`.
+- Existing invocations with `USE_GPU=0|1` and `USE_MPI=0|1` still select the
+  default target. An explicit named target takes precedence.
+- The aliases `CPPCOMPILER`, `MPICOMPILER`, `CUDA_INSTALL_PATH` and
+  `SM_VERSIONS` are accepted. New scripts should use `CXX`, `MPICXX`,
+  `CUDA_HOME` and `SM`.
+- Remove any `FFTW_INSTALL_PATH`, `CUDA_SAMPLES_PATH`, `-lfftw3f` and
+  `-lcufft` settings from your local build scripts. The Colab entry point
+  `make -f Makefile.colab` delegates to the same Makefile and defaults to GPU.
+- Rebuild after switching from the previous tree. CPU and GPU builds now
+  share the C++ and CUDA source files and a single CPU FFT library.
+
+## Tests
 
 ```sh
-# build a binary
-make
-
-# see help
-megadock-dp -h
+make -j2 test
+make -j2 check
+make -j2 mpi-cpu
+python3 tests/mpi_smoke.py
+make -j2 gpu SM=75
+python3 tests/cli.py --gpu
 ```
 
-----
+The first target verifies the bundled CPU example, the scalar fallback,
+argument handling and `decoygen`. The numerical checks in `make check`
+require AVX2 with FMA or the supported AVX-512 features.
+The MPI test needs a launcher with three available slots. The GPU test
+requires both single-node executables and an accessible CUDA device.
+On a build host without a GPU, check the CPU path of the CUDA programs with
+`python3 tests/cli.py --gpu-host-only` and
+`python3 tests/mpi_smoke.py --binary ./megadock-gpu-dp --gpu-host-only`.
+These checks need the CUDA runtime library.
 
-# (c) Compile for GPU node (GPU)
-
-## 1. Get source code and change directory
-```sh
-# from GitHub (clone)
-git clone https://github.com/akiyamalab/MEGADOCK.git
-cd MEGADOCK
-
-# from GitHub (zip)
-wget https://github.com/akiyamalab/MEGADOCK/archive/master.zip
-unzip master.zip
-cd MEGADOCK-master
-```
-
-## 2. Edit Makefile (PATH, options)
-
-```Makefile
-CUDA_INSTALL_PATH ?= your/cuda/toolkit/install/path # default: /usr/local/cuda
-CUDA_SAMPLES_PATH ?= your/cuda/sdk/install/path     # default: /usr/local/cuda/samples
-FFTW_INSTALL_PATH ?= your/fftw/library/install/path # default: /usr/local
-CPPCOMPILER       ?= g++                            # default: g++ (or icpc, others)
-OPTIMIZATION      ?= -O3                            # 
-OMPFLAG           ?= -fopenmp                       # default: -fopenmp (g++), or -openmp, -qopenmp (intel)
-```
-
-```Makefile
-USE_GPU := 1
-USE_MPI := 0
-```
-
-## 3. generate binary
-
-After completion of `make` command, a binary file `megadock-gpu` will be generated.
-
-```sh
-# build a binary
-make
-
-# see help
-megadock-gpu -h
-```
-
---------------------------------------------------------
-
-# (d) Compile for CPU node (only thread parallelization)
-
-## 1. Get source code and change directory
-```sh
-# from GitHub (clone)
-git clone https://github.com/akiyamalab/MEGADOCK.git
-cd MEGADOCK
-
-# from GitHub (zip)
-wget https://github.com/akiyamalab/MEGADOCK/archive/master.zip
-unzip master.zip
-cd MEGADOCK-master
-```
-
-## 2. Edit Makefile (PATH, options)
-
-```Makefile
-FFTW_INSTALL_PATH ?= your/fftw/library/install/path # default: /usr/local
-CPPCOMPILER       ?= g++                            # default: g++ (or icpc, others)
-OPTIMIZATION      ?= -O3                            # 
-OMPFLAG           ?= -fopenmp                       # default: -fopenmp (g++), or -openmp, -qopenmp (intel)
-```
-
-```
-USE_GPU := 0
-USE_MPI := 0
-```
-
-## 3. generate binary
-
-After completion of `make` command, a binary file `megadock` will be generated.
-
-```sh
-# build a binary
-make
-
-# see help
-megadock -h
-```
-
-----
-
-## Clean up
-
-```sh
-# remove generated files
-make allclean
-```
-
-----
-
-# Note for compilation
-
-- `USE_MPI` and `USE_GPU` flags in Makefile should be `1` or `0` for all compilations. If the white spaces exist at end of the line, those flags will be ignored.
-- For GPU use, `SM_VERSIONS` can specity the target NVIDIA GPU architectures of the generated binary. Please change it for your target system. (Default: `sm_60`)
+The optional host emulations in `tests/check_fft_blocks.py` and
+`tests/check_{x,y,z}6.py` exercise the arithmetic and indexing of selected
+CUDA kernels using synthetic inputs. They do not test device execution.

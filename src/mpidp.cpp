@@ -12,9 +12,12 @@
 //
 //============================================================================//
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
 #include "mpidp.h"
-
-#define LASTUPDATED "2014/4/30"
+#include "version.h"
 
 #ifndef SYSTEMCALL
 int application(int argc,char *argv[]);
@@ -35,6 +38,16 @@ int main(int argc,char *argv[])
     stime = MPI_Wtime();
     MPI_Comm_size(MPI_COMM_WORLD,&nproc);
     MPI_Comm_rank(MPI_COMM_WORLD,&myid);
+    if (megadock_version_requested(argc, argv)) {
+        if (myid == 0) cout << "MEGADOCK " << MEGADOCK_VERSION << endl;
+        MPI_Finalize();
+        return 0;
+    }
+    if (nproc < 2) {
+        if (!myid) cerr << "MPI requires at least two ranks" << endl;
+        MPI_Finalize();
+        return 2;
+    }
     MPI_Get_processor_name(hostname,&resultlen);
     char *hostall = new char [nproc*MPI_MAX_PROCESSOR_NAME];
     MPI_Gather(hostname,MPI_MAX_PROCESSOR_NAME,MPI_CHAR,
@@ -45,6 +58,12 @@ int main(int argc,char *argv[])
     if( myid == 0 ){
         string log_file = "./master.log";		// Default log file name
         for( int i = 1 ; i < argc ; i++ ) {
+            if (i == argc - 1 && (!strcmp(argv[i], "-tb") || !strcmp(argv[i], "-lg")
+                || !strcmp(argv[i], "-rt") || !strcmp(argv[i], "-ot")
+                || !strcmp(argv[i], "-wl") || !strcmp(argv[i], "-pg"))) {
+                cerr << "Missing value for " << argv[i] << endl;
+                MPI_Abort(MPI_COMM_WORLD, 2);
+            }
             if( !strncmp(argv[i],"-lg",3) ) {
                 log_file = argv[++i];
             }
@@ -57,9 +76,8 @@ int main(int argc,char *argv[])
             exit(1);
         }
         
-        logout << " MEGADOCK ver. 4.0 Master Process"<< endl;
-        logout << "      megadock@bi.cs.titech.ac.jp   last updated: "
-               << LASTUPDATED << endl << endl;
+        logout << " MEGADOCK ver. " << MEGADOCK_VERSION << " Master Process" << endl;
+        logout << "      megadock@bi.cs.titech.ac.jp" << endl << endl;
         logout << "#RANK = " << nproc << endl;
         
         int nprocess = 1;				// # of processes in one core
@@ -88,6 +106,7 @@ int main(int argc,char *argv[])
         logout.flush();
         delete [] shost;
     }
+    delete [] hostall;
     
     if( myid == 0 ) {			// for master
         int ntry;				// Upper limit of the number of retries
@@ -207,7 +226,9 @@ void Mpidp::read_table(int argc,char *argv[],int &ntry,ofstream &logout)
     // read JOB list file
     while(1) {
         if( !getline(Input,table) ) break;
-        
+
+        if (!table.empty() && table.back() == '\r') table.pop_back();
+        if (table.find_first_not_of(" \t") == string::npos) continue;
         table = erase_space(table,7);
         
         if( !strncmp(table.c_str(),"TITLE=",6) ||
@@ -234,11 +255,26 @@ void Mpidp::read_table(int argc,char *argv[],int &ntry,ofstream &logout)
     
     logout << endl;
     Input.close();
-    _Csize = csize + 7;
-    
-    for( int i = 0 ; i < _Table_list[0].size() ; i++ ) {
-        if( _Table_list[0].substr(i,1) == "\t" ) {
-            ndata ++;
+    if (_Table_list.empty() || _Table_list.size() > 99999 ||
+        _Param.find_first_not_of(" \t") == string::npos ||
+        _Ntry < 0 || _Worker_life <= 0) {
+        cerr << "Invalid MPI job table" << endl;
+        MPI_Abort(MPI_COMM_WORLD, 2);
+    }
+#ifndef SYSTEMCALL
+    if (_Param == "MPIDP") {
+        cerr << "Missing PARAM in MPI job table" << endl;
+        MPI_Abort(MPI_COMM_WORLD, 2);
+    }
+#endif
+    _Csize = max(int(sizeof("EndOfTable")), csize + 7);
+
+    ndata = count(_Table_list[0].begin(), _Table_list[0].end(), '\t');
+    for (const auto &row : _Table_list) {
+        if (row.empty() || row.front() == '\t' || row.back() == '\t' ||
+            row.find("\t\t") != string::npos || count(row.begin(), row.end(), '\t') != ndata) {
+            cerr << "Expected " << ndata + 1 << " nonempty fields per MPI job" << endl;
+            MPI_Abort(MPI_COMM_WORLD, 2);
         }
     }
     
@@ -354,18 +390,19 @@ int Mpidp::master0(const int &nproc)
         _Namelog[nameno-1].rcode[2][0] = ir[1];
         _Workerlog[wid].rcode.back() = 1;
         MPI_Send(&retry,1,MPI_INT,wid,450,MPI_COMM_WORLD);
-        MPI_Send(end_tb_flag,_Csize,MPI_CHAR,wid,500,MPI_COMM_WORLD);
+        MPI_Send(end_tb_flag,sizeof(end_tb_flag),MPI_CHAR,wid,500,MPI_COMM_WORLD);
     }
     
+    // Idle workers also received the header and are waiting for a job.
+    for (int rank = tbsize + 1; rank < nproc; ++rank) {
+        MPI_Send(&retry, 1, MPI_INT, rank, 450, MPI_COMM_WORLD);
+        MPI_Send(end_tb_flag, sizeof(end_tb_flag), MPI_CHAR, rank, 500, MPI_COMM_WORLD);
+    }
+
+    for (int i = 0; i < tbsize; ++i) delete [] ctable[i];
     delete [] ctable;
     delete [] param;
-    
-    if( tbsize < nproc-1 ) {
-        return 1;
-    }
-    else {
-        return 0;
-    }
+    return 0;
 }
 
 //============================================================================//
@@ -460,7 +497,7 @@ int Mpidp::master(const int &nproc)
         if( !table_remains ) {			// End of calculations
             if( _Ntry == 0 ) {			// No retry mode
                 MPI_Send(&retry,1,MPI_INT,wid,450,MPI_COMM_WORLD);
-                MPI_Send(end_tb_flag,_Csize,MPI_CHAR,wid,500,MPI_COMM_WORLD);
+                MPI_Send(end_tb_flag,sizeof(end_tb_flag),MPI_CHAR,wid,500,MPI_COMM_WORLD);
                 
                 for( int i = 0 ; i < min(nproc-2,tbsize-1) ; i++ ) {
                     MPI_Recv(&wid,1,MPI_INT,MPI_ANY_SOURCE,600,MPI_COMM_WORLD,&_Status);
@@ -471,7 +508,7 @@ int Mpidp::master(const int &nproc)
                     _Namelog[nameno-1].rcode[2][0] = ir[1];
                     _Workerlog[wid].rcode.back() = 1;
                     MPI_Send(&retry,1,MPI_INT,wid,450,MPI_COMM_WORLD);
-                    MPI_Send(end_tb_flag,_Csize,MPI_CHAR,wid,500,MPI_COMM_WORLD);
+                    MPI_Send(end_tb_flag,sizeof(end_tb_flag),MPI_CHAR,wid,500,MPI_COMM_WORLD);
                 }
                 
                 if( tbsize < nproc-1 ) {
@@ -642,6 +679,7 @@ void Mpidp::worker(int &myid,char *hostname,int argc,char *argv[])
         MPI_Send(ir,2,MPI_INT,0,550,MPI_COMM_WORLD);
     }
     
+    for (int i=0; i<nwargv; ++i) delete [] wargv[i];
     delete [] wargv;
     delete [] ctable;
     delete [] param;

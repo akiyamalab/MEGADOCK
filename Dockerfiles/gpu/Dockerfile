@@ -1,40 +1,32 @@
-FROM nvidia/cuda:11.1.1-devel-ubuntu20.04
+ARG CUDA_VERSION=13.0.3
+FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS build
 
-MAINTAINER Akiyama Laboratory, Tokyo Institute of Technology <megadock@bi.cs.titech.ac.jp>
-
-RUN apt-get update -y
-RUN apt-get install -y --no-install-recommends \
-                wget \
-                make \
-                g++ \
-                cuda-samples-11-1 \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        g++ make python3 \
     && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY Makefile ./
+COPY src/ src/
+COPY kernels/ kernels/
+COPY table/ table/
+ARG JOBS=2
+ARG SM=75
+RUN make -j"${JOBS}" gpu tools SM="${SM}"
 
-# FFTW
-ENV FFTW_TARGET fftw-3.3.8
-
-RUN wget -P /tmp http://www.fftw.org/${FFTW_TARGET}.tar.gz && \
-    tar xzf /tmp/${FFTW_TARGET}.tar.gz -C /tmp && \
-    rm -rf /tmp/${FFTW_TARGET}.tar.gz && \
-    cd /tmp/${FFTW_TARGET} && \
-    ./configure --enable-float --enable-sse2 --prefix=/usr/local/${FFTW_TARGET} && \
-    make -j$(nproc) && \
-    make install
-
-
-# MEGADOCK
-ENV MEGADOCK_WORK_DIR /opt/MEGADOCK
-
-ADD . ${MEGADOCK_WORK_DIR}
-COPY Dockerfiles/gpu/Makefile ${MEGADOCK_WORK_DIR}/Makefile
-
-RUN cd ${MEGADOCK_WORK_DIR} && \
-    make -j$(nproc)
-
+# The executable only needs the CUDA runtime from the base image.
+FROM nvidia/cuda:${CUDA_VERSION}-base-ubuntu24.04
+LABEL org.opencontainers.image.source="https://github.com/akiyamalab/MEGADOCK"
+LABEL org.opencontainers.image.version="4.2.0"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgomp1 libstdc++6 perl python3 \
+    && rm -rf /var/lib/apt/lists/*
+ENV MEGADOCK_WORK_DIR=/opt/MEGADOCK
 WORKDIR ${MEGADOCK_WORK_DIR}
-
-RUN ln -s ${MEGADOCK_WORK_DIR}/megadock-gpu /usr/local/bin/megadock-gpu && \
-    ln -s ${MEGADOCK_WORK_DIR}/decoygen /usr/local/bin/decoygen && \
-    ln -s ${MEGADOCK_WORK_DIR}/block /usr/local/bin/block && \
-    ln -s ${MEGADOCK_WORK_DIR}/ppiscore /usr/local/bin/ppiscore
-
+COPY --from=build /build/bin/megadock-gpu /build/bin/decoygen /build/bin/calcrg ./
+COPY LICENSE block ppiscore ./
+COPY data/1gcq_r.pdb data/1gcq_l.pdb data/SAMPLE.table ./data/
+RUN set -eu; \
+    for tool in megadock-gpu decoygen calcrg block ppiscore; do \
+        test -x "./$tool"; \
+        ln -s "$MEGADOCK_WORK_DIR/$tool" "/usr/local/bin/$tool"; \
+    done

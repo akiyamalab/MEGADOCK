@@ -1,34 +1,63 @@
-# MEGADOCK
+# MEGADOCK 4.2.0
 
-**MEGADOCK** is an ultra-high-performance protein-protein prediction software for heterogeneous supercomputers using FFT-grid-based docking with MPI/OpenMP/GPU parallelization.
+MEGADOCK performs FFT-based protein docking on CPUs and NVIDIA GPUs. It uses
+OpenMP on each node and supports MPI job tables for clusters.
 
-[![License: CC BY-NC 4.0](https://licensebuttons.net/l/by-nc/4.0/80x15.png)](https://creativecommons.org/licenses/by-nc/4.0/) 
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
 
 ![Build Status](https://github.com/akiyamalab/MEGADOCK/workflows/Build%20containers/badge.svg?branch=master)
 
+## Native FFT backends
 
-## Target Environments
+MEGADOCK now includes its CPU and CUDA FFT implementations. **FFTW, cuFFT and
+CUDA Samples are no longer required.** The CPU build runs without CUDA. The
+GPU build still requires the CUDA Toolkit and a compatible NVIDIA driver at
+runtime. The MPI targets additionally require an MPI C++ compiler wrapper.
 
-| Type | Target Env.     | Approach           |
-|:----:|-----------------|--------------------|
-|  (a) | GPU cluster     | GPU + OpenMP + MPI |
-|  (b) | CPU cluster     | OpenMP + MPI       |
-|  (c) | GPU node        | GPU + OpenMP       |
-|  (d) | CPU node        | OpenMP             |
+## Quick start
 
+On x86-64 Linux, install GNU Make 4.3 or later, Python 3.9 or later and a C++17
+compiler with OpenMP support. Run the commands in the repository root.
 
-## Installation and Command Details
+Plain `make` builds the single-node GPU program (`USE_GPU=1`, `USE_MPI=0`)
+and the command-line utilities. The default CUDA target is `SM=75` for an
+NVIDIA T4. Set `SM` to match your GPU, for example `make -j2 SM=80`.
 
-For installation and command details, please read appropriate section on followings:
-- Read command and script details
-  - [doc/README.md](./doc/README.md)
-- Build a binary from source code
-  - [doc/BUILD.md](./doc/BUILD.md)
-- Build a docker container image
-  - [doc/README_for_docker.md](doc/README_for_docker.md)
-    - [akiyamalab/megadock](https://hub.docker.com/r/akiyamalab/megadock/) (Docker Hub)
+```sh
+make -j2
+./megadock-gpu --version
+MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+  -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
+```
 
+For a CPU-only build without CUDA, use `make cpu` or `make USE_GPU=0`.
+
+```sh
+make -j2 cpu
+./megadock --version
+OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
+```
+
+The examples use 24 rotations for a quick check. Omit `-r 24` for the
+default 3,600 rotations. Run `make test` to check the CPU example, argument
+handling and output compatibility.
+
+| Environment | Build target | Command |
+| --- | --- | --- |
+| CPU with OpenMP | `make cpu` | `./megadock` |
+| GPU with OpenMP | `make gpu SM=75` | `./megadock-gpu` |
+| CPU with MPI | `make mpi-cpu` | `./megadock-dp` |
+| GPU with MPI | `make mpi-gpu SM=75` | `./megadock-gpu-dp` |
+
+The [build guide](doc/BUILD.md) describes compiler selection, migration from
+the previous Makefile, optional FFT settings and tests.
+
+## Documentation
+
+- [Command reference and examples](doc/README.md)
+- [Build from source](doc/BUILD.md)
+- [Build and run containers](doc/README_for_docker.md)
+- [Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/)
 
 ## Reference
 
@@ -47,7 +76,7 @@ Masahito Ohue, Yuri Matsuzaki, Nobuyuki Uchikoga, Takashi Ishida, Yutaka Akiyama
 MEGADOCK is licensed by CC BY-NC 4.0. (See [LICENSE](./LICENSE))
 This software and derivatives are NOT allowed for any commercial use without formal prior authorization. If you are considering commercial use, please contact us as there are differently charged use options licensed by [Ahead Biocomputing, Co. Ltd.](https://ahead-biocomputing.co.jp/en/), a private company as a Tokyo Tech Venture.
 
-## Fundings
+## Funding
 
 This work is partially supported by JSPS Grant-in-Aid for Scientific Research (KAKENHI) (A) Grant Number 24240044.
 

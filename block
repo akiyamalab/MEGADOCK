@@ -1,4 +1,4 @@
-#!/usr/bin/python
+#!/usr/bin/env python3
 #
 # Copyright (C) 2020 Tokyo Institute of Technology
 #
@@ -11,20 +11,18 @@
 #   Last update: December 3, 2014
 #
 # =====================================================================
-import os
 import sys
-import csv
 
 if (len(sys.argv) != 4):
-    print 'Usage: $ %s [pdbfile] [chain] [target residue list]' % sys.argv[0]
-    print ''
-    print ' e.g.) $ %s 1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb' % sys.argv[0]
-    print ''
-    print 'Note: Target residue list is separated by commas and no spaces.'
-    print '      You can also use hyphen \"-\": \"182-186\" means blocking residues of 182, 183, ..., 186.'
-    print '      Blocked residues are substituted for \'BLK\'.'
-    print '      Updated PDB coordinates are written to \"standard output\".'
-    quit(1)
+    print('Usage: $ %s [pdbfile] [chain] [target residue list]' % sys.argv[0])
+    print('')
+    print(' e.g.) $ %s 1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb' % sys.argv[0])
+    print('')
+    print('Note: Target residue list is separated by commas and no spaces.')
+    print('      You can also use hyphen \"-\": \"182-186\" means blocking residues of 182, 183, ..., 186.')
+    print('      Blocked residues are substituted for \'BLK\'.')
+    print('      Updated PDB coordinates are written to \"standard output\".')
+    sys.exit(1)
 
 ch = sys.argv[2]
 
@@ -44,19 +42,19 @@ try:
         l = l.strip()
 
         if l[0:4] != "ATOM" and l[0:6] != "HETATM":
-            print l
+            print(l)
             continue
 
         if l[21] != ch:
-            print l
+            print(l)
             continue
 
         ll = l
         if ll[22:26].strip() not in reslist:
-            print l
+            print(l)
             continue
 
-        print l[0:16] + " BLK" + l[20:]
+        print(l[0:16] + " BLK" + l[20:])
 
 finally:
     fp.close()
