@@ -79,6 +79,13 @@ In both formats, alternate location IDs are excluded from atom type lookup.
 This corrects the scoring of PDB records with a nonblank column 17 in 4.2.0.
 The separate `block` script accepts PDB only.
 
+Docking ignores anisotropic displacement parameters. `decoygen` omits PDB
+`ANISOU` and `SIGUIJ` records, the mmCIF `_atom_site_anisotrop` category
+and inline `_atom_site.aniso_*` fields. This prevents the original tensors
+from being paired with rotated coordinates. If `adp_type` or
+`thermal_displace_type` specifies `Uani` or `Bani`, the output uses `?`
+for that value. Occupancy and isotropic B factors are preserved.
+
 ## Parameters for docking calculation
 
 | Required            | Note
@@ -259,7 +266,8 @@ The Python 3 script `block` marks selected receptor residues with the name
 `BLK` and writes the modified PDB to standard output. Supply a PDB file, a
 chain ID and a comma-separated list of residue numbers without spaces.
 A range such as `182-186` includes both endpoints. Blocking applies only to
-receptor residues.
+receptor residues. `block` omits `ANISOU` and `SIGUIJ` for all residues,
+including those outside the selected range.
 
 ```sh
 ./block data/1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb

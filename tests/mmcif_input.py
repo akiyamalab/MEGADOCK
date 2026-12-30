@@ -73,6 +73,33 @@ def check_decoy(d):
                 raise RuntimeError(f"Different {axis} coordinate at atom {i+1}")
 
 
+def check_anisotropy(d, exe, args):
+    # Compare the same coordinates without tensors, with a separate table
+    # and with inline columns before, between and after retained fields.
+    tags = ("id label_atom_id label_comp_id Cartn_x Cartn_y Cartn_z "
+            "occupancy B_iso_or_equiv adp_type")
+    plain = (atom_loop(tags) + "1 CA GLY 1 2 3 0.75 18.50 ?\n"
+             "2 N GLY 2 3 4 1.00 13.25 Biso\n")
+    separate = (plain.replace("18.50 ?", "18.50 Bani") +
+                "loop_\n_atom_site_anisotrop.id\n_atom_site_anisotrop.B[1][1]\n1 2.5\n")
+    inline = (atom_loop("ANISO_U[1][1] " + tags.replace("Cartn_y", "aniso_U[1][2]_esd Cartn_y")
+                        + " aniso_ratio") +
+              "0.25 1 CA GLY 1 0.02 2 3 0.75 18.50 'Uani' 1.5\n"
+              ". 2 N GLY 2 . 3 4 1.00 13.25 Biso .\n")
+    for name, table in [("plain", plain), ("separate", separate), ("inline", inline)]:
+        (d/"adp.cif").write_text("data_adp\n" + table)
+        execute(d, [exe, *args("rec.pdb", "adp.cif")])
+        execute(d, [root/"decoygen", "adp-pose.cif", "adp.cif", "result.out", "2"])
+        scores = (d/"result.out").read_bytes()
+        pose = (d/"adp-pose.cif").read_text()
+        if name == "plain":
+            if "0.75 18.50 ?" not in pose or "1.00 13.25 Biso" not in pose:
+                raise RuntimeError("Lost occupancy, isotropic B factor or displacement type")
+            reference = scores, pose
+        elif (scores, pose) != reference:
+            raise RuntimeError(f"{name} anisotropic data changed docking or the transformed pose")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=root/"megadock")
@@ -116,10 +143,12 @@ def main():
 
         (d/"single.cif").write_text(
             "data_single\n_atom_site.auth_atom_id CA\n_atom_site.auth_comp_id GLY\n"
-            "_atom_site.Cartn_x 1\n_atom_site.Cartn_y 2\n_atom_site.Cartn_z 3\n")
+            "_atom_site.Cartn_x 1\n_atom_site.Cartn_y 2\n_atom_site.Cartn_z 3\n"
+            "_atom_site.aniso_B[1][1] 2.5\n_atom_site.thermal_displace_type Bani\n")
         execute(d, [root/"decoygen", "single.mmcif", "single.cif", "result.out", "1"])
-        if "CA GLY" not in (d/"single.mmcif").read_text():
-            raise RuntimeError("Single-site mmCIF input not preserved")
+        single = (d/"single.mmcif").read_text()
+        if "CA GLY" not in single or "aniso_B" in single or "Bani" in single:
+            raise RuntimeError("Incorrect single-site mmCIF pose")
 
         loop = atom_loop("group_PDB type_symbol label_atom_id label_comp_id Cartn_x Cartn_y Cartn_z")
         row = "ATOM C CA ALA 1 2 3\n"
@@ -136,7 +165,8 @@ def main():
         execute(d, [root/"decoygen", "pose.cif", "bad.cif", "result.out", "1"], False)
         if (d/"pose.cif").read_bytes() != saved:
             raise RuntimeError("Invalid input overwrote an existing mmCIF pose")
-    print("PASS  mmCIF docking, mixed formats, decoygen and invalid input diagnostics")
+        check_anisotropy(d, exe, args)
+    print("PASS  mmCIF docking, mixed formats, anisotropy, decoygen and invalid input diagnostics")
 
 
 if __name__ == "__main__":

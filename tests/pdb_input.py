@@ -1,10 +1,36 @@
 #!/usr/bin/env python3
-"""Regression checks for truncated and short PDB lines (issue #26)."""
+"""Regression checks for PDB input, including short records (issue #26)."""
 import argparse
 from pathlib import Path
 import tempfile
 
 from cli import compare, execute, root, sample
+
+
+def check_anisou(d, exe, args, lig):
+    # Mix ATOM and HETATM and use a non-default occupancy in residue C 591.
+    atoms = [s for s in lig if s.startswith("ATOM  ")]
+    atoms[0] = "HETATM" + atoms[0][6:54] + "  0.75" + atoms[0][60:]
+    ligand = d/"lig.pdb"
+    ligand.write_text("\n".join(atoms) + "\n")
+    reference, _ = sample(d, exe, args, 80, 3)
+    execute(d, [root/"decoygen", "plain.pdb", ligand, "result.out", "2"])
+
+    tensor = "".join(f"{v:7d}" for v in (1000, 2000, 3000, 15, -20, 10))
+    errors = "".join(f"{v:7d}" for v in (12, 11, 10, 5, 4, 3))
+    ligand.write_text("".join(f"{s}\nANISOU{s[6:27]} {tensor}{s[70:]}\n"
+                              f"SIGUIJ{s[6:27]} {errors}{s[70:]}\n" for s in atoms))
+    compare(reference, sample(d, exe, args, 80, 3)[0])
+    execute(d, [root/"decoygen", "pose.pdb", ligand, "result.out", "2"])
+    if (d/"pose.pdb").read_bytes() != (d/"plain.pdb").read_bytes():
+        raise RuntimeError("ANISOU changed the transformed ligand")
+
+    blocked = execute(d, [root/"block", ligand, "C", "591"]).splitlines()
+    expected = [s[:17] + "BLK" + s[20:] if s[22:26].strip() == "591" else s for s in atoms]
+    if blocked != expected:
+        raise RuntimeError("block must omit ANISOU and SIGUIJ for blocked and unblocked residues")
+    if [s[54:66] for s in (d/"pose.pdb").read_text().splitlines()] != [s[54:66] for s in atoms]:
+        raise RuntimeError("decoygen changed occupancy or isotropic B factors")
 
 
 def main():
@@ -23,6 +49,7 @@ def main():
         r.write_text("\n".join(rec) + "\n")
         l.write_text("\n".join(lig) + "\n")
         reference, _ = sample(d, exe, args, 80, 3)
+        check_anisou(d, exe, args, lig)
         for width in (66, 54):
             r.write_bytes(b"".join(x[:width].encode() + b"\r\n" for x in rec))
             l.write_text("\n".join(x[:width].replace("ATOM  ", "HETATM", 1)
@@ -51,7 +78,7 @@ def main():
         r.write_text(hydrogens[0] + "\n")
         if "No non-hydrogen" not in execute(d, [exe, *args], False):
             raise RuntimeError("Missing diagnostic for a PDB with no usable atoms")
-    print("PASS  Short PDB records, hydrogen filtering and invalid input diagnostics")
+    print("PASS  Short PDB records, ANISOU handling, hydrogen filtering and invalid input diagnostics")
 
 
 if __name__ == "__main__":

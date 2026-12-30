@@ -8,8 +8,6 @@
 #
 #   Contact address : Institute of Science Tokyo, AKIYAMA Lab.
 #
-#   Last update: December 3, 2014
-#
 # =====================================================================
 import sys
 
@@ -21,6 +19,7 @@ if (len(sys.argv) != 4):
     print('Note: Target residue list is separated by commas and no spaces.')
     print('      You can also use hyphen \"-\": \"182-186\" means blocking residues of 182, 183, ..., 186.')
     print('      Blocked residues are substituted for \'BLK\'.')
+    print('      ANISOU and SIGUIJ records are omitted from the output.')
     print('      Updated PDB coordinates are written to \"standard output\".')
     sys.exit(1)
 
@@ -36,25 +35,12 @@ for r in resarg:
     else:
         reslist.append(r)
 
-fp = open(sys.argv[1], "r")
-try:
-    for l in fp.readlines():
-        l = l.strip()
-
-        if l[0:4] != "ATOM" and l[0:6] != "HETATM":
-            print(l)
+with open(sys.argv[1], "r") as fp:
+    for line in fp:
+        record = line[:6]
+        if record in ("ANISOU", "SIGUIJ"):
             continue
-
-        if l[21] != ch:
-            print(l)
-            continue
-
-        ll = l
-        if ll[22:26].strip() not in reslist:
-            print(l)
-            continue
-
-        print(l[0:16] + " BLK" + l[20:])
-
-finally:
-    fp.close()
+        if (record in ("ATOM  ", "HETATM") and line[21:22] == ch
+                and line[22:26].strip() in reslist):
+            line = line[:16] + " BLK" + line[20:]
+        print(line.rstrip("\r\n"))

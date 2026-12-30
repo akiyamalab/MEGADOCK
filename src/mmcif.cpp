@@ -33,7 +33,7 @@ bool atom_tag(const string &s)
 
 // Tokenize CIF text, not lines: a row may span lines, and quoted strings
 // and semicolon text can contain apparent loop headers, tags and comments.
-// Keep the original delimiters so decoygen can copy non-coordinate fields.
+// Keep the original delimiters so decoygen can copy retained fields.
 class Tokens {
     std::ifstream input;
     string path, line;
@@ -259,23 +259,43 @@ std::string transform_atoms(const string &path, const Transform &transform)
 {
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    bool header = true;
+    struct OutputField {
+        size_t index;
+        bool displacement_type;
+    };
+    std::vector<OutputField> fields;
     visit_sites(path, [&](const Atom &atom, const Columns &cols, const Fields &row) {
-        if (header) {
+        if (fields.empty()) {
             out << "data_megadock\n#\nloop_\n";
-            for (const auto &tag : cols.tags) out << tag << '\n';
-            header = false;
+            // The separate _atom_site_anisotrop table is already omitted.
+            // Drop inline tensors and their uncertainties as well. Keep
+            // original column indices for both the header and every row.
+            for (size_t i = 0; i < cols.tags.size(); ++i) {
+                const auto tag = lower(cols.tags[i]);
+                if (tag.rfind("_atom_site.aniso_", 0) == 0) continue;
+                fields.push_back({i, tag == "_atom_site.adp_type" ||
+                                     tag == "_atom_site.thermal_displace_type"});
+                out << cols.tags[i] << '\n';
+            }
         }
         const auto point = transform(atom.xyz);
-        for (size_t i = 0; i < row.size(); ++i) {
+        for (const auto &[i, displacement_type] : fields) {
             const auto axis = std::find(cols.xyz.begin(), cols.xyz.end(), i);
-            if (i) out << ' ';
+            if (i != fields.front().index) out << ' ';
             if (axis != cols.xyz.end()) {
                 const float x = point[axis - cols.xyz.begin()];
                 if (!std::isfinite(x)) throw std::runtime_error("non-finite transformed coordinate");
                 out << x;
             } else {
-                if (row[i].front() == ';' && i) out << '\n';
+                if (displacement_type) {
+                    // Do not label a pose as anisotropic after dropping its tensor.
+                    const auto type = lower(value(row, i));
+                    if (type == "uani" || type == "bani") {
+                        out << '?';
+                        continue;
+                    }
+                }
+                if (row[i].front() == ';' && i != fields.front().index) out << '\n';
                 out << row[i];
             }
         }

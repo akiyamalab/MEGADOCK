@@ -69,7 +69,9 @@ Use the ligand's format for the output of `decoygen`.
 ./decoygen pose.cif ligand.cif dock.out 1
 ```
 
-See [structure input](doc/README.md#pdbxmmcif-input) for model and atom selection.
+Docking ignores anisotropic displacement data such as `ANISOU`.
+`decoygen` and `block` omit these data and retain occupancy and isotropic
+B factors. See [structure input](doc/README.md#pdbxmmcif-input) for details.
 
 ## Build targets
 
