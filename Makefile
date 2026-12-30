@@ -1,8 +1,9 @@
-# GNU Make 4.3+. The default build does not require a CUDA installation.
+# GNU Make 4.3+. Plain make builds the single-node GPU program.
+# Use "make cpu" or "make USE_GPU=0" on a host without CUDA.
 .DEFAULT_GOAL := default
 .DELETE_ON_ERROR:
 .SUFFIXES:
-USE_GPU ?= 0
+USE_GPU ?= 1
 USE_MPI ?= 0
 ifneq ($(filter-out 0 1,$(USE_GPU) $(USE_MPI)),)
 $(error USE_GPU and USE_MPI must each be 0 or 1)
@@ -58,6 +59,7 @@ all: cpu gpu
 kernels: $(LIB)
 tools: decoygen calcrg
 help:
+	@echo 'Default: make gpu (USE_GPU=1 USE_MPI=0). Without CUDA, run make cpu.'
 	@echo 'make [-j2] cpu | gpu | mpi-cpu | mpi-gpu | all | tools | check | test | clean'
 	@echo 'Options: CXX=g++ MPICXX=mpicxx SM=75 CUDA_HOME=/usr/local/cuda MD_SMALL_BUILD=1'
 
@@ -78,6 +80,11 @@ bin/megadock-gpu: $(GPU_OBJ) $(LIB) | bin
 
 $(CPU)/%.o: src/% $(CPU)/.config
 	$(CXX) $(CPPFLAGS) $(INC) $(HOST) $(DEPS) -x c++ -c $< -o $@
+.PHONY: check-nvcc
+check-nvcc:
+	@command -v "$(firstword $(NVCC))" >/dev/null 2>&1 || { \
+		echo 'CUDA compiler not found. Set CUDA_HOME or NVCC, or run make cpu without CUDA.' >&2; exit 1; }
+$(GPU)/.config: | check-nvcc
 $(GPU)/%.cpp.o: src/%.cpp $(GPU)/.config src/md_config.h
 	$(CXX) $(CPPFLAGS) $(INC) $(GPU_INC) $(HOST) $(DEPS) -c $< -o $@
 $(GPU)/%.cu.o: src/%.cu $(GPU)/.config src/md_config.h

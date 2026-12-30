@@ -16,22 +16,26 @@ runtime. The MPI targets additionally require an MPI C++ compiler wrapper.
 
 ## Quick start
 
-On x86-64 Linux, install GNU Make 4.3 or later, Python 3.9 or later and a C++17 compiler
-with OpenMP support. Run the following commands in the repository root.
+On x86-64 Linux, install GNU Make 4.3 or later, Python 3.9 or later and a C++17
+compiler with OpenMP support. Run the commands in the repository root.
+
+Plain `make` builds the single-node GPU program (`USE_GPU=1`, `USE_MPI=0`)
+and the command-line utilities. The default CUDA target is `SM=75` for an
+NVIDIA T4. Set `SM` to match your GPU, for example `make -j2 SM=80`.
+
+```sh
+make -j2
+./megadock-gpu --version
+MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+  -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
+```
+
+For a CPU-only build without CUDA, use `make cpu` or `make USE_GPU=0`.
 
 ```sh
 make -j2 cpu
 ./megadock --version
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
-```
-
-For a single NVIDIA T4, build for compute capability 7.5 and run one OpenMP
-worker on one GPU. Replace `75` with the architecture of your target GPU.
-
-```sh
-make -j2 gpu SM=75
-MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
-  -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
 ```
 
 The examples use 24 rotations for a quick check. Omit `-r 24` for the
@@ -45,7 +49,6 @@ handling and output compatibility.
 | CPU with MPI | `make mpi-cpu` | `./megadock-dp` |
 | GPU with MPI | `make mpi-gpu SM=75` | `./megadock-gpu-dp` |
 
-A plain `make` builds the CPU program and the command-line utilities.
 The [build guide](doc/BUILD.md) describes compiler selection, migration from
 the previous Makefile, optional FFT settings and tests.
 

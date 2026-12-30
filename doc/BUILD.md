@@ -37,12 +37,14 @@ git clone https://github.com/akiyamalab/MEGADOCK.git
 cd MEGADOCK
 ```
 
-Run one of the following commands in the source directory.
+Run one of the following commands in the source directory. Plain `make`
+builds the single-node GPU program and requires the CUDA Toolkit. Use
+`make cpu` or `make USE_GPU=0` on a host without CUDA.
 
 | Command | Output in the repository root |
 | --- | --- |
-| `make -j2 cpu` or `make -j2` | `megadock` |
-| `make -j2 gpu SM=75` | `megadock-gpu` |
+| `make -j2` or `make -j2 gpu SM=75` | `megadock-gpu` |
+| `make -j2 cpu` | `megadock` |
 | `make -j2 mpi-cpu` | `megadock-dp` |
 | `make -j2 mpi-gpu SM=75` | `megadock-gpu-dp` |
 | `make -j2 all SM=75` | Both single-node programs |
@@ -63,6 +65,8 @@ and accepts a single rank for this check.
 
 | Variable | Default | Use |
 | --- | --- | --- |
+| `USE_GPU` | `1` | Select GPU (`1`) or CPU (`0`) for the default target |
+| `USE_MPI` | `0` | Enable MPI (`1`) for the default target |
 | `CXX` | `g++` | C++ compiler and CUDA host compiler |
 | `MPICXX` | `mpicxx` | MPI compiler wrapper for the driver and final link |
 | `PYTHON` | `python3` | Interpreter for the CPU code generator |
@@ -127,7 +131,7 @@ point roundoff can change scores or the ordering of closely ranked results.
 
 ## Migration from the previous build
 
-- Plain `make` now selects the CPU program. Select `make gpu` to build for CUDA.
+- Plain `make` retains the previous defaults of `USE_GPU=1` and `USE_MPI=0`.
 - Existing invocations with `USE_GPU=0|1` and `USE_MPI=0|1` still select the
   default target. An explicit named target takes precedence.
 - The aliases `CPPCOMPILER`, `MPICOMPILER`, `CUDA_INSTALL_PATH` and
