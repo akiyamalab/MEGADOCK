@@ -1,62 +1,63 @@
 # MEGADOCK with Docker
 
-Docker container images are available on [`akiyamalab/megadock`](https://hub.docker.com/r/akiyamalab/megadock/) repository (DockerHub).
-- [`akiyamalab/megadock:cpu`](https://hub.docker.com/r/akiyamalab/megadock/)
-- [`akiyamalab/megadock:gpu`](https://hub.docker.com/r/akiyamalab/megadock/)
+Build these images from the repository root on Linux x86-64. They use the same
+[Makefile](../Makefile) as a [native build](BUILD.md). MEGADOCK uses its own
+FFT kernels. No separate installation of FFTW, cuFFT or CUDA Samples is needed.
 
-## Requirements
-| Requirement Tools                                         | GPU | CPU | Notes       |
-|:----------------------------------------------------------|:---:|:---:|:------------|
-| [Docker](https://docs.docker.com/engine/installation/)    | x   | x   |             |
-| [nvidia-docker](https://github.com/NVIDIA/nvidia-docker)  | x   |     | > 2.0 |
+The examples below use local tags. The images on
+[Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/) may correspond to an
+earlier release.
 
-## Quick Example
+## Build the images
+
+Choose the image for your system. Each build uses two compiler jobs by default.
+Pass `--build-arg JOBS=1` to reduce peak memory use.
+
 ```sh
-# CPU single node (OpenMP parallelization)
-docker run akiyamalab/megadock:cpu megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o data/1gcq_r-1gcq_r.out
-
-# GPU single node (GPU parallelization)
-docker run --runtime=nvidia akiyamalab/megadock:gpu megadock-gpu -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o data/1gcq_r-1gcq_r.out
+docker build -f Dockerfiles/cpu/Dockerfile -t megadock:cpu .
+docker build -f Dockerfiles/gpu/Dockerfile -t megadock:gpu .
+docker build -f Dockerfiles/mpi/Dockerfile -t megadock:mpi .
 ```
 
-----
+| Image | Command | Make target |
+| --- | --- | --- |
+| CPU with OpenMP | `megadock` | `cpu` |
+| GPU with OpenMP | `megadock-gpu` | `gpu` |
+| CPU with MPI and OpenMP | `megadock-dp` | `mpi-cpu` |
 
-## Build Docker Container for MEGADOCK (CPU)
+The GPU build defaults to `SM=75` (Tesla T4). Select the target architecture
+with `--build-arg SM=80`, for example. The `CUDA_VERSION` build argument selects
+matching NVIDIA CUDA development and base images for Ubuntu 24.04. Use a CUDA
+version that supports your target architecture. Building the image does not
+require a GPU. Running it requires a compatible NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
-### 1. build Docker image
+## Run the examples
+
+The working directory is `/opt/MEGADOCK`. The three images include the sample
+data and the commands `decoygen`, `calcrg`, `block` and `ppiscore`. Mount a
+directory for results to keep the output after the container exits.
+
 ```sh
-# on ${REPOSITORY_ROOT} dir
-docker build . -f Dockerfiles/cpu/Dockerfile -t akiyamalab/megadock:cpu
+mkdir -p results
+docker run --rm -v "$PWD/results:/out" megadock:cpu \
+  megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o /out/cpu.out
+
+docker run --rm --gpus all -v "$PWD/results:/out" megadock:gpu \
+  megadock-gpu -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o /out/gpu.out
 ```
 
-### 2. run sample
+For your own input files, mount their directory with `-v "$PWD/inputs:/inputs:ro"`
+and specify the paths inside the container with `-R` and `-L`.
+
+The MPI example runs one coordinator and one worker in a single container.
+It runs as an unprivileged user in a writable directory. The sample results
+are temporary.
+
 ```sh
-docker run akiyamalab/megadock:cpu megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb
-
-# optional) start interactive shell
-docker run -it akiyamalab/megadock:cpu
-
-# optional) run with your pdb (e.g. ${DATA_PATH} = your pdb-data directory abs path  )
-docker run -v ${DATA_PATH}:/opt/MEGADOCK/data akiyamalab/megadock:cpu megadock -R data/${RECEPTOR}.pdb -L data/${LIGAND}.pdb
+docker run --rm --user nobody --workdir /tmp -e HOME=/tmp \
+  -e OMP_NUM_THREADS=1 megadock:mpi sh -c \
+  'cp -R "$MEGADOCK_WORK_DIR/data" . && mpirun --bind-to none -np 2 megadock-dp -tb data/SAMPLE.table'
 ```
 
-## Build Docker Container for MEGADOCK (GPU)
-
-**[nvidia-docker](https://github.com/NVIDIA/nvidia-docker) is required.**
-
-### 1. build Docker image
-```sh
-# on ${REPOSITORY_ROOT} dir
-docker build . -f Dockerfiles/gpu/Dockerfile -t akiyamalab/megadock:gpu
-```
-
-### 2. run sample
-```sh
-docker run -it --runtime=nvidia akiyamalab/megadock:gpu megadock-gpu -R data/1gcq_r.pdb -L data/1gcq_l.pdb
-
-# optional) start interactive shell
-docker run -it --runtime=nvidia akiyamalab/megadock:gpu
-
-# optional) run with your pdb (e.g. ${DATA_PATH} = your pdb-data directory abs path  )
-docker run -it --runtime=nvidia -v ${DATA_PATH}:/opt/MEGADOCK/data akiyamalab/megadock:gpu megadock-gpu -R data/${RECEPTOR}.pdb -L data/${LIGAND}.pdb
-```
+See the [command reference](README.md) for the job table format and output options.

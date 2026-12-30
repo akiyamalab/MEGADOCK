@@ -1,1 +1,5 @@
-Please read the documentation for docker users ([doc/README_for_docker.md](../doc/README_for_docker.md)).
+# Container builds
+
+Run `docker build` from the repository root so the build context includes the
+shared Makefile, CPU kernels and source files. See the
+[Docker guide](../doc/README_for_docker.md) for CPU, GPU and MPI examples.

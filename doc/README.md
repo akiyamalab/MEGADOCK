@@ -1,7 +1,7 @@
 # Command Guide
 
-This documentation show the command usage and examples for protein-protein docking calculation using MEGADOCK.
-If you do not have any MEGADOCK binary, please read the build documentation ([doc/BUILD.md](./BUILD.md)).
+This guide describes the MEGADOCK command line and sample data.
+See the [build guide](BUILD.md) to compile the CPU, GPU or MPI programs.
 
 > Note: The sample input files (`.pdb`, `.table`) are stored in `data` directory.
 
@@ -30,6 +30,7 @@ Other Commands:
 # Command for Single Node Environment
 
 Target Environments:
+
   - (c) Compile for GPU node (GPU)
   - (d) Compile for CPU node (only thread parallelization)
 
@@ -53,6 +54,10 @@ Target Environments:
 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o data/1gcq_r-1gcq_l.out
 ```
 
+For the optimized single-GPU path, set `MD_NATIVE_TABLE=1` and pass
+`-G 1 -T 1 -t 1`. With extra CPU workers, MEGADOCK distributes rotations
+across workers and can select a different path. See the [FFT settings](BUILD.md#fft-selection).
+
 ## Parameters for docking calculation
 
 | Required            | Note
@@ -66,11 +71,13 @@ Target Environments:
 | `-o [filename]`           | $R-$L.out     | output filename (output)
 | `-O`                      |               | output docking detail files
 | `-N [integer]`            | 2000          | set the number of output predictions
-| `-t [integer]`            | 1             | set the number of predictions per each rotation
-| `-F [integer]`            |               | set the number of FFT point (default: none)
+| `-t [integer]`            | 1             | set the number of predictions per rotation
+| `-F [integer]`            |               | even FFT length, with 0 selecting automatic sizing
+| `-G [integer]`            | visible GPUs   | limit the number of GPUs, or use 0 for CPU execution
+| `-T [integer]`            | OpenMP limit   | cap the worker count, including GPU workers
 | `-v [float]`              | 1.2 (angstrom)| set the voxel pitch size
 | `-D`                      |               | set the 6 deg. (54000 angles) of rotational sampling (default to none, 15 deg. (3600 angles) of rotational sampling)
-| `-r [integer]`            | 3600          | set the number of rotational sampling angles (54000: 54000 angles, 1: 1 angles, 24: 24 angles, default to 3600 angles)
+| `-r [integer]`            | 3600          | number of rotations (1, 3, 24, 360, 3600 or 54000)
 | `-e [float]`              | 1.0           | set the electrostatics term ratio
 | `-d [float]`              | 1.0           | set the hydrophobic term ratio
 | `-a [float]`              | -45.0         | set the rPSC receptor core penalty
@@ -84,6 +91,7 @@ Target Environments:
 # Command for Multiple Nodes Environment
 
 Target Environments:
+
 - (a) Compile for GPU cluster (GPU & MPI)
 - (b) Compile for CPU cluster (MPI)
 
@@ -98,6 +106,10 @@ mpirun -n 4 ./megadock-dp -tb data/SAMPLE.table
 ```
 
 
+Use at least two MPI ranks. Rank 0 schedules the jobs and the remaining
+ranks process the table. For the GPU program, use the scheduler to assign
+devices to the workers. Each worker sees the devices visible to its process.
+
 ## Parameters for parallel execution
 
 | Required                     | Note
@@ -108,7 +120,7 @@ mpirun -n 4 ./megadock-dp -tb data/SAMPLE.table
 | Optional                  | default       | Note
 | :------------------------ | :------------ | :-- 
 | `-lg [filename]`          | master.log    | log filename
-| `-rt [integer]`           | 0             | the number of retries
+| `-rt [integer]`           | 0             | Keep the default. The legacy retry path can call `MPI_Abort` even when all jobs complete.
 
 
 ## Example of docking table (.table)
@@ -117,7 +129,7 @@ Parameters and docking target list should be written in a text file.
 A table file should have `TITLE` and `PARAM` lines followed by parameters listed by the same order as in the `PARAM` line.
 `SAMPLE.table` file in this package shows an example.
 
-- [data/SAMPLE.table](data/SAMPLE.table)
+- [data/SAMPLE.table](../data/SAMPLE.table)
 
 ```
 TITLE=sample jobs
@@ -133,19 +145,19 @@ Lines follows the `PARAM` lines specifies parameters for each docking job which 
 
 ### More details about parameters for each docking calculation
 
-- [See above section](#Parametersfor-docking-calculation)
+- [See above section](#parameters-for-docking-calculation)
 
 ----
 
 # Thread parallelization (OpenMP)
 
-MEGADOCK parallelizes rotation calculations by using OpenMP.
-You can specify the number of OpenMP threads for parallel calculations by environmental variable such as `$OMP_NUM_THREADS`.
+Set `OMP_NUM_THREADS` to control the number of OpenMP workers per process.
+The `-T` option can further limit this number.
 
 ```sh
 # e.g.) megadock binary using 8 OpenMP threads
 export OMP_NUM_THREADS=8
-./megadock -R data/receptor.pdb -L data/ligand.pdb -o data/receptor_ligand.out
+./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o sample.out
 
 # e.g.) each MPI process uses 8 OpenMP threads
 mpirun -n 4 -x OMP_NUM_THREADS=8  ./megadock-dp -tb data/SAMPLE.table
