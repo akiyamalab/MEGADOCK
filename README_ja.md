@@ -63,9 +63,20 @@ OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -
 
 どちらの例でも、動作確認のためにリガンドの向きを24通りに絞り、スコアの高い順に10件の候補を出力します。既定の3,600通りの向きで計算するには、`-r 24` を省略してください。
 
-計算結果は、GPU版では `gpu.out`、CPU版では `cpu.out` に保存されます。各候補の立体構造をPDBファイルに書き出す方法は、コマンドガイドの「[デコイの生成](doc/README_ja.md#デコイの生成)」をご覧ください。
+計算結果は、GPU版では `gpu.out`、CPU版では `cpu.out` に保存されます。各候補の立体構造を書き出す方法は、コマンドガイドの「[デコイの生成](doc/README_ja.md#デコイの生成)」をご覧ください。
 
 `make test` を実行すると、CPU版でのサンプル計算に加えて、引数の処理や出力の互換性も確認できます。
+
+### PDBx/mmCIF形式の入力
+
+最新のソースコードからビルドすると、圧縮していない `.cif` と `.mmcif` を直接読み込めます。MPI版を含め、PDB形式とmmCIF形式を組み合わせて使えます。`decoygen` の出力にはリガンドと同じ形式を指定してください。
+
+```sh
+./megadock -R receptor.pdb -L ligand.cif -o dock.out
+./decoygen pose.cif ligand.cif dock.out 1
+```
+
+ドッキング計算では、`ANISOU` などの異方性変位パラメータを使いません。`decoygen` と `block` は、これらのデータを出力から除き、占有率と等方性B因子は保持します。詳しくは、コマンドガイドの「[PDBx/mmCIF形式の入力](doc/README_ja.md#pdbxmmcif形式の入力)」をご覧ください。
 
 ### ビルド対象の一覧
 

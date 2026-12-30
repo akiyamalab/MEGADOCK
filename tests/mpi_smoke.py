@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 
+from mmcif_input import fixture
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,6 +75,16 @@ def main():
         for f in d.glob("*.out"):
             f.unlink()
         launch(d, "one.table", 3, lines[2:3])
+        # A single worker can switch between PDB and mmCIF in one table.
+        (d / "rec.cif").write_text(fixture(d / "data/1gcq_r.pdb", True))
+        (d / "lig.mmcif").write_text(fixture(d / "data/1gcq_l.pdb", False))
+        jobs = ["rec.cif\tdata/1gcq_l.pdb", "data/1gcq_r.pdb\tlig.mmcif", "rec.cif\tlig.mmcif"]
+        (d / "mixed.table").write_text("\n".join(lines[:2] + jobs) + "\n")
+        launch(d, "mixed.table", 2, jobs)
+        predictions = [(d / name).read_text().splitlines()[4] for name in
+                       ("rec-1gcq_l.out", "1gcq_r-lig.out", "rec-lig.out")]
+        if len(set(predictions)) != 1:
+            raise RuntimeError(f"Inconsistent mixed-format results: {predictions}")
 
 
 if __name__ == "__main__":

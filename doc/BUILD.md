@@ -167,17 +167,20 @@ make -j2 mpi-cpu
 python3 tests/mpi_smoke.py
 make -j2 gpu SM=75
 python3 tests/cli.py --gpu
+python3 tests/mmcif_input.py --binary ./megadock-gpu
 ```
 
 `make test` verifies the bundled CPU example, the scalar fallback,
-argument handling, short PDB records and `decoygen`. It always tests
+argument handling, short PDB records, PDB/mmCIF equivalence and
+`decoygen` with both formats. It always tests
 `ppiscore` with and without an external ranking file.
 The numerical checks in `make check`
 require AVX2 with FMA or the supported AVX-512 features.
 The MPI test needs a launcher with three available slots. The GPU test
 requires both single-node executables and an accessible CUDA device.
 On a build host without a GPU, check the CPU path of the CUDA programs with
-`python3 tests/cli.py --gpu-host-only` and
+`python3 tests/cli.py --gpu-host-only`,
+`python3 tests/mmcif_input.py --binary ./megadock-gpu --gpu-host-only` and
 `python3 tests/mpi_smoke.py --binary ./megadock-gpu-dp --gpu-host-only`.
 These checks need the CUDA runtime library.
 

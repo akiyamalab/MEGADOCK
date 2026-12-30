@@ -255,7 +255,8 @@ void Parameter::initialize(int argc,char *argv[])
 void Parameter::usage(int status)
 //============================================================================//
 {
-    std::cerr << "\n Usage: megadock -R [receptor.pdb] -L [ligand.pdb] [more options]\n";
+    std::cerr << "\n Usage: megadock -R receptor -L ligand [more options]\n";
+    std::cerr << " Inputs: PDB or uncompressed PDBx/mmCIF (.cif, .mmcif), in any combination.\n";
     std::cerr << "\n Available options:\n";
     std::cerr << "  -o filename    : set the output filename (default to \"$R-$L.out\")\n";
     std::cerr << "  -O             : output docking detail files\n";
@@ -331,13 +332,13 @@ void Parameter::pdb_step()
 //============================================================================//
 {
     if( !_IO_flag[0] ) {
-        cerr << "[ERROR] Receptor PDB file is not assignment!!" << endl;
+        cerr << "[ERROR] Missing receptor file (-R)" << endl;
         usage();
         exit(1);
     }
 
     if( !_IO_flag[1] ) {
-        cerr << "[ERROR] Ligand PDB file is not assignment!!" << endl;
+        cerr << "[ERROR] Missing ligand file (-L)" << endl;
         usage();
         exit(1);
     }

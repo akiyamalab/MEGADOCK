@@ -24,16 +24,17 @@
 using namespace std;
 
 
-class PDBEntry                      // ATOM element of pdb file class
+class PDBEntry
 {
 private:
 	friend class  FFTProcess;
     string        _Input_file;            // Input file    
     int           _Num_atoms;             // Number of atoms
     vector<string>    _Atom_type;         // Atom type of PDB file
-    float         *_Coordinate;           // Atomic coordinate
+    vector<float>     _Coordinate;        // x, y, z for each atom
+    void read_pdb_records();
 protected:
-    virtual void      pdb_read();         // Read pdb file
+    virtual void      pdb_read();         // Read PDB or PDBx/mmCIF
     virtual string    erase_space(const string &s);   // Head and tail space erase and double space to single
 public:
     PDBEntry(string &rinput_file) : _Input_file(rinput_file) {
@@ -45,7 +46,6 @@ public:
 #ifdef DEBUG
         cout << "Destructing PDBEntry.\n";
 #endif
-        delete [] _Coordinate;
     }
     virtual string    input_file()            {
         return _Input_file;

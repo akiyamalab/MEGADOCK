@@ -58,6 +58,23 @@ The examples use 24 rotations for a quick check. Omit `-r 24` for the
 default 3,600 rotations. Run `make test` to check the CPU example, argument
 handling and output compatibility.
 
+### PDBx/mmCIF input
+
+The current source build reads uncompressed `.cif` and `.mmcif` files
+directly. You can mix PDB and mmCIF in the same run, including MPI jobs.
+Use the ligand's format for the output of `decoygen`.
+
+```sh
+./megadock -R receptor.pdb -L ligand.cif -o dock.out
+./decoygen pose.cif ligand.cif dock.out 1
+```
+
+Docking ignores anisotropic displacement data such as `ANISOU`.
+`decoygen` and `block` omit these data and retain occupancy and isotropic
+B factors. See [structure input](doc/README.md#pdbxmmcif-input) for details.
+
+## Build targets
+
 | Environment | Build target | Command |
 | --- | --- | --- |
 | CPU with OpenMP | `make cpu` | `./megadock` |
