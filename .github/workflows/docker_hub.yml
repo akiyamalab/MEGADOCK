@@ -1,0 +1,90 @@
+name: Docker Hub
+run-name: ${{ inputs.publish && 'Publish' || 'Test' }} MEGADOCK ${{ inputs.version }} containers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'GitHub release tag to build'
+        required: true
+        default: '4.2.0'
+        type: string
+      publish:
+        description: 'Push versioned images and update cpu, gpu and latest on Docker Hub'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hub
+  cancel-in-progress: false
+
+jobs:
+  containers:
+    if: github.repository == 'akiyamalab/MEGADOCK' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      IMAGE: akiyamalab/megadock
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the requested release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$VERSION"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+
+      - name: Build and test both images before publishing either
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          echo "Building release $VERSION at $revision"
+          for kind in cpu gpu; do
+            tag="$IMAGE:$VERSION-$kind"
+            docker build --platform linux/amd64 -f "Dockerfiles/$kind/Dockerfile" \
+              --label "org.opencontainers.image.revision=$revision" -t "$tag" .
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$tag")" = "$VERSION"
+
+            # The hosted runner has no GPU. Test the CUDA executable in CPU mode.
+            exe=megadock
+            if [[ "$kind" == gpu ]]; then exe=megadock-gpu; fi
+            docker run --rm --entrypoint /bin/sh -e OMP_NUM_THREADS=2 "$tag" -ec '
+              test "$("$1" --version)" = "MEGADOCK $2"
+              "$1" -G 0 -T 1 -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 3 -N 3 -o /tmp/sample.out
+              test "$(wc -l < /tmp/sample.out)" -eq 7
+              ppiscore /tmp/sample.out 3 | grep -F "sample.out, E = "
+            ' test "$exe" "$VERSION"
+          done
+
+      - name: Publish to Docker Hub
+        if: inputs.publish
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-hub
+        run: |
+          set -euo pipefail
+          : "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME in Actions secrets or variables}"
+          : "${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN in Actions secrets}"
+          mkdir -m 700 -p "$DOCKER_CONFIG"
+          trap 'docker logout >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          unset DOCKERHUB_TOKEN
+          # Keep the original mapping of latest to the single-node CPU image.
+          docker push "$IMAGE:$VERSION-cpu"
+          docker push "$IMAGE:$VERSION-gpu"
+          docker tag "$IMAGE:$VERSION-cpu" "$IMAGE:cpu"
+          docker tag "$IMAGE:$VERSION-gpu" "$IMAGE:gpu"
+          docker tag "$IMAGE:$VERSION-cpu" "$IMAGE:latest"
+          docker push "$IMAGE:cpu"
+          docker push "$IMAGE:gpu"
+          docker push "$IMAGE:latest"
