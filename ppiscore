@@ -1,70 +1,8 @@
-#!/usr/bin/perl -w
-#
+#!/usr/bin/env python3
 # Copyright (C) 2014-2026 Institute of Science Tokyo
-#
-# =====================================================================
-# 
-#   Software Name : MEGADOCK (calculate PPI score)
-#
-#   Contact address : Institute of Science Tokyo, AKIYAMA Lab.
-#
-# =====================================================================
+"""Command-line entry point for the MEGADOCK PPI score."""
+from ppiscore import main
 
-use strict;
-use warnings;
-use File::Basename qw(basename);
-use POSIX qw(isfinite);
-use Scalar::Util qw(looks_like_number);
 
-my ($outfile, $count, $ordering) = @ARGV;
-die "Usage: $0 docking.out count [scores.tsv]\n"
-    unless (@ARGV == 2 || @ARGV == 3) && $count =~ /^\d+$/ && $count > 0;
-
-sub score_value {
-    my ($value, $file, $row) = @_;
-    die "ppiscore: invalid score in $file at line $row\n"
-        unless defined $value && looks_like_number($value) && isfinite($value);
-    return 0 + $value;
-}
-
-open my $input, '<', $outfile or die "ppiscore: cannot open $outfile: $!\n";
-for (1 .. 4) {
-    defined readline($input) or die "ppiscore: incomplete header in $outfile\n";
-}
-my @raw;
-while (my $line = <$input>) {
-    my @fields = split ' ', $line;
-    push @raw, score_value($fields[6], $outfile, $.);
-}
-close $input;
-die "ppiscore: fewer than $count predictions in $outfile\n" if @raw < $count;
-
-# External scores change the order only. The z-score uses MEGADOCK scores.
-if (defined $ordering) {
-    open my $ranking, '<', $ordering or die "ppiscore: cannot open $ordering: $!\n";
-    my @keys;
-    while (my $line = <$ranking>) {
-        chomp $line;
-        my @fields = split /\t/, $line;
-        push @keys, score_value($fields[1], $ordering, $.);
-    }
-    close $ranking;
-    die "ppiscore: expected one ranking row per prediction in $ordering\n"
-        unless @keys == @raw;
-    my @order = sort { $keys[$a] <=> $keys[$b] } 0 .. $#keys;
-    @raw = @raw[@order];
-}
-splice @raw, $count;
-my $mean = 0;
-$mean += $_ for @raw;
-$mean /= $count;
-my $variance = 0;
-$variance += ($_ - $mean) ** 2 for @raw;
-my $std = sqrt($variance / $count);
-my $name = basename($outfile);
-if (!$std) {
-    print "$name, !!zero divided error!!\n";
-    exit 0;
-}
-printf "%s, E = %.4f, %d decoys%s\n", $name, ($raw[0] - $mean) / $std,
-       $count, defined $ordering ? ", with Reranking" : "";
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -240,10 +240,11 @@ receptor residues.
 
 # Protein-Protein interaction prediction
 
-The Perl script `ppiscore` calculates the protein-protein interaction
-score `E` from a MEGADOCK `.out` file. [ZRANK1](http://zdock.umassmed.edu/software/)
-is optional. The script reads scores directly and does not require decoy
-PDB files.
+`ppiscore` calculates the protein-protein interaction score `E` directly
+from a MEGADOCK `.out` file. It uses only the Python 3 standard library.
+The `./ppiscore` command keeps its existing arguments and no longer requires
+Perl. [ZRANK1](http://zdock.umassmed.edu/software/) is optional. You do
+not need decoy PDB files.
 
 ## Calculate the score without reranking
 
@@ -264,11 +265,14 @@ include all predictions.
 )
 ```
 
-The second argument selects the number of predictions to evaluate. It must
-be at least two and cannot exceed the number of prediction rows. The
-selected MEGADOCK scores must have nonzero variance. The script reports
-the first selected score as a z-score relative to the selected scores,
-using their population standard deviation.
+The second argument selects the number of predictions to evaluate. Use a
+positive integer no larger than the number of prediction rows. The script
+reports the first selected score as a z-score relative to the selected
+MEGADOCK scores, using their population standard deviation.
+
+To obtain a numeric score, select at least two predictions with different
+scores. If you select one prediction or all selected scores are identical,
+the variance is zero and the command still prints `!!zero divided error!!`.
 
 ## Use an optional ranking file
 
@@ -284,6 +288,24 @@ Use this form only after preparing the file for that exact `dock.out`.
   original MEGADOCK scores from column 7 of the prediction rows. A file
   with the same format from another method can be read, but the resulting
   ranking and `E` may differ from those obtained with ZRANK1.
+
+## Calculate the score in Python
+
+Start Python 3 in the repository root. This example assumes that `dock.out`
+is in that directory and contains at least 72 predictions. If you ran the
+example above, use the path to `dock.out` in the directory it printed.
+
+```python
+from ppiscore import calculate_ppiscore
+
+score = calculate_ppiscore('dock.out', 72)
+print(score)
+```
+
+If you also have a matching ranking file in the same directory, use
+`calculate_ppiscore('dock.out', 72, 'scores.tsv')`. Both calls return
+`E` as a `float` before rounding for display. Invalid input or zero
+variance raises `ValueError`. File access errors raise `OSError`.
 
 ## Hydrogen atoms
 

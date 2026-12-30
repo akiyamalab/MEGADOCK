@@ -15,8 +15,9 @@ Samples. A CPU build needs no CUDA installation.
 | CUDA Toolkit with `nvcc` and CUDA runtime | | Yes | | Yes |
 | MPI development headers and `mpicxx` | | | Yes | Yes |
 
-Python generates C++ code during the build using the standard library.
-The auxiliary scripts `block` and `ppiscore` use Python 3 and Perl, respectively.
+The CPU code generator and the auxiliary tools `block` and `ppiscore` use
+only the Python 3 standard library. Neither Perl nor additional Python
+packages are required.
 The optional `src/contact.py` script is outside the build.
 
 For example, on Ubuntu 24.04 the host tools can be installed with
@@ -52,9 +53,13 @@ builds the single-node GPU program and requires the CUDA Toolkit. Use
 | `make -j2 all SM=75` | Both single-node programs |
 | `make tools` | `decoygen` and `calcrg` |
 
-The program targets also build both utilities. Executables in the repository
-root are symbolic links to files under `bin/`. Copy the files from `bin/` if
-installing the programs elsewhere. Build products live under `work/build/`.
+The program targets also build both utilities. The commands in the table
+create symbolic links in the repository root to the executables in `bin/`.
+To install the programs elsewhere, copy the executables from `bin/`.
+To install the `ppiscore` command, copy both `ppiscore` and `ppiscore.py`
+from the repository root into the same directory.
+
+Build products live under `work/build/`.
 Use `make clean` to remove them and the generated executables. Use
 `make allclean` to also remove object directories from earlier releases.
 
@@ -164,9 +169,9 @@ make -j2 gpu SM=75
 python3 tests/cli.py --gpu
 ```
 
-The first target verifies the bundled CPU example, the scalar fallback,
-argument handling, short PDB records and `decoygen`. If Perl is installed,
-it also checks `ppiscore` with and without an external ranking file.
+`make test` verifies the bundled CPU example, the scalar fallback,
+argument handling, short PDB records and `decoygen`. It always tests
+`ppiscore` with and without an external ranking file.
 The numerical checks in `make check`
 require AVX2 with FMA or the supported AVX-512 features.
 The MPI test needs a launcher with three available slots. The GPU test
