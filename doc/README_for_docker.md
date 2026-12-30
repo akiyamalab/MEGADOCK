@@ -1,17 +1,33 @@
 # MEGADOCK 4.2.0 with Docker
 
-Build these images from the repository root on Linux x86-64. They use the same
-[Makefile](../Makefile) as a [native build](BUILD.md). MEGADOCK uses its own
+Prebuilt CPU and GPU images for Linux x86-64 are available on
+[Docker Hub](https://hub.docker.com/r/tonets/megadock). MEGADOCK uses its own
 FFT kernels. No separate installation of FFTW, cuFFT or CUDA Samples is needed.
 
-The examples below use local tags. The images on
-[Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/) may correspond to an
-earlier release.
+## Pull a release image
 
-## Build the images
+Choose the image for your system. The versioned tags below select MEGADOCK
+4.2.0. The `cpu` and `latest` tags track the current CPU image, and `gpu`
+tracks the current GPU image.
 
-Choose the image for your system. Each build uses two compiler jobs by default.
-Pass `--build-arg JOBS=1` to reduce peak memory use.
+```sh
+docker pull tonets/megadock:4.2.0-cpu
+docker run --rm tonets/megadock:4.2.0-cpu megadock --version
+
+docker pull tonets/megadock:4.2.0-gpu
+docker run --rm --gpus all tonets/megadock:4.2.0-gpu megadock-gpu --version
+```
+
+The GPU image uses CUDA 13.0.3 and targets `SM=75` (Tesla T4). It requires a
+compatible NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+For MPI or a custom GPU architecture, build the image locally.
+
+## Build images locally
+
+Run these commands from the repository root. They use the same
+[Makefile](../Makefile) as a [native build](BUILD.md). Each build uses two
+compiler jobs by default. Pass `--build-arg JOBS=1` to reduce peak memory use.
 
 ```sh
 docker build -f Dockerfiles/cpu/Dockerfile -t megadock:cpu .
@@ -29,25 +45,25 @@ the version in the `org.opencontainers.image.version` label.
 | GPU with OpenMP | `megadock-gpu` | `gpu` |
 | CPU with MPI and OpenMP | `megadock-dp` | `mpi-cpu` |
 
-The GPU build defaults to `SM=75` (Tesla T4). Select the target architecture
-with `--build-arg SM=80`, for example. The `CUDA_VERSION` build argument selects
-matching NVIDIA CUDA development and base images for Ubuntu 24.04. Use a CUDA
-version that supports your target architecture. Building the image does not
-require a GPU. Running it requires a compatible NVIDIA driver and the
-[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+To target a different GPU, pass `--build-arg SM=80`, for example.
+The `CUDA_VERSION` build argument selects matching NVIDIA CUDA development
+and base images for Ubuntu 24.04. Use a CUDA version that supports your
+target architecture. Building the image does not require a GPU.
 
 ## Run the examples
 
 The working directory is `/opt/MEGADOCK`. The three images include the sample
 data and the commands `decoygen`, `calcrg`, `block` and `ppiscore`. Mount a
 directory for results to keep the output after the container exits.
+For local builds, replace the CPU and GPU image names below with
+`megadock:cpu` and `megadock:gpu`, respectively.
 
 ```sh
 mkdir -p results
-docker run --rm -v "$PWD/results:/out" megadock:cpu \
+docker run --rm -v "$PWD/results:/out" tonets/megadock:4.2.0-cpu \
   megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o /out/cpu.out
 
-docker run --rm --gpus all -v "$PWD/results:/out" megadock:gpu \
+docker run --rm --gpus all -v "$PWD/results:/out" tonets/megadock:4.2.0-gpu \
   megadock-gpu -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o /out/gpu.out
 ```
 

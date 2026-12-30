@@ -10,10 +10,13 @@ on:
         default: '4.2.0'
         type: string
       namespace:
-        description: 'Docker Hub namespace (akiyamalab or the configured Docker ID)'
+        description: 'Docker Hub namespace for the MEGADOCK images'
         required: true
-        default: 'akiyamalab'
-        type: string
+        default: 'tonets'
+        type: choice
+        options:
+          - tonets
+          - akiyamalab
       publish:
         description: 'Push versioned images and update cpu, gpu and latest on Docker Hub'
         type: boolean
@@ -81,8 +84,8 @@ jobs:
           set -euo pipefail
           : "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME in Actions secrets or variables}"
           : "${DOCKERHUB_TOKEN:?Set DOCKERHUB_TOKEN in Actions secrets}"
-          if [[ "$IMAGE" != "akiyamalab/megadock" && "$IMAGE" != "$DOCKERHUB_USERNAME/megadock" ]]; then
-            echo "Choose akiyamalab or the configured Docker ID as the namespace." >&2
+          if [[ "$IMAGE" != "$GITHUB_REPOSITORY_OWNER/megadock" && "$IMAGE" != "$DOCKERHUB_USERNAME/megadock" ]]; then
+            echo "Choose the configured Docker ID or the repository owner as the namespace." >&2
             exit 1
           fi
           mkdir -m 700 -p "$DOCKER_CONFIG"

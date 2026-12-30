@@ -81,7 +81,7 @@ OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -
 - [ビルドガイド](doc/BUILD_ja.md)では、コンパイラの指定方法、旧版からの移行手順、FFTの設定、テスト方法を説明しています。
 - [コマンドガイド](doc/README_ja.md)では、実行例を交えながら、各オプションの意味、MPIのジョブ表の書き方、付属ツールの使い方を説明しています。
 - [Dockerイメージのビルドと実行（英語）](doc/README_for_docker.md)
-- [Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/)
+- [Docker Hub](https://hub.docker.com/r/tonets/megadock)から、CPU版とGPU版のイメージを取得できます。
 
 ## 参考文献
 

@@ -73,7 +73,7 @@ the previous Makefile, optional FFT settings and tests.
 - [Command reference and examples](doc/README.md)
 - [Build from source](doc/BUILD.md)
 - [Build and run containers](doc/README_for_docker.md)
-- [Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/)
+- [CPU and GPU images on Docker Hub](https://hub.docker.com/r/tonets/megadock)
 
 ## Reference
 
