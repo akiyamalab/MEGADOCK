@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Regression checks for truncated and short PDB lines (issue #26)."""
+import argparse
+from pathlib import Path
+import tempfile
+
+from cli import compare, execute, root, sample
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=root/"megadock")
+    exe = parser.parse_args().binary.resolve(strict=True)
+    args = ["-R", "rec.pdb", "-L", "lig.pdb", "-r", "3", "-N", "3",
+            "-T", "1", "-o", "result.out"]
+    rec = (root/"data/1gcq_r.pdb").read_text().splitlines()
+    lig = (root/"data/1gcq_l.pdb").read_text().splitlines()
+    atom = next(line for line in rec if line.startswith("ATOM  "))
+
+    with tempfile.TemporaryDirectory(prefix="megadock-pdb-") as tmp:
+        d = Path(tmp)
+        r, l = d/"rec.pdb", d/"lig.pdb"
+        r.write_text("\n".join(rec) + "\n")
+        l.write_text("\n".join(lig) + "\n")
+        reference, _ = sample(d, exe, args, 80, 3)
+        for width in (66, 54):
+            r.write_bytes(b"".join(x[:width].encode() + b"\r\n" for x in rec))
+            l.write_text("\n".join(x[:width].replace("ATOM  ", "HETATM", 1)
+                                   for x in lig) + "\n")
+            compare(reference, sample(d, exe, args, 80, 3)[0])
+
+        # A populated element field has priority. An absent field uses atom alignment.
+        hydrogens = [atom[:76] + " H", atom[:12] + " H  " + atom[16:66],
+                     atom[:12] + " HA " + atom[16:76] + "  ",
+                     atom[:12] + "HG11" + atom[16:54],
+                     "HETATM" + atom[6:12] + "1HG1" + atom[16:66]]
+        r.write_text("\n".join(rec + hydrogens) + "\n")
+        actual, log = sample(d, exe, args, 80, 3)
+        compare(reference, actual)
+        if log.count("skips hydrogen") != len(hydrogens):
+            raise RuntimeError(log)
+
+        for bad, message in [(atom[:53], "Truncated"), ("HETATM", "Truncated"),
+                             (atom[:12] + "    " + atom[16:], "Missing PDB atom name"),
+                             (atom[:38] + "    1.0X" + atom[46:], "Invalid PDB coordinate"),
+                             (atom[:46] + "     NaN", "Invalid PDB coordinate")]:
+            r.write_text("REMARK\n" + bad + "\n")
+            log = execute(d, [exe, *args], False)
+            if f"rec.pdb:2: {message}" not in log:
+                raise RuntimeError(log)
+        r.write_text(hydrogens[0] + "\n")
+        if "No non-hydrogen" not in execute(d, [exe, *args], False):
+            raise RuntimeError("Missing diagnostic for a PDB with no usable atoms")
+    print("PASS  Short PDB records, hydrogen filtering and invalid input diagnostics")
+
+
+if __name__ == "__main__":
+    main()

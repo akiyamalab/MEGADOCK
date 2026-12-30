@@ -127,6 +127,9 @@ $(LIB): $(FFT_OBJ)
 
 test: cpu
 	$(PYTHON) tests/cli.py
+	$(PYTHON) tests/pdb_input.py
+	$(PYTHON) tests/decoygen.py
+	$(PYTHON) tests/ppiscore.py
 
 check: $(FFT)/fused
 	MD_X_FUSION=1 MD_RECPACK=1 $< 1 80 128
