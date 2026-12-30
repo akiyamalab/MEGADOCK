@@ -2,32 +2,45 @@
 
 [English](README.md)
 
-MEGADOCKは、高速フーリエ変換（FFT）を用いてタンパク質間のドッキング計算を行うソフトウェアである。CPUとNVIDIA GPUに対応し、ノード内ではOpenMPで並列計算を行う。複数ノードでは、ジョブ表に記載したタンパク質ペアの計算をMPIで分配できる。
+MEGADOCKは、2つのタンパク質の立体構造から、両者がどのように結合するかを予測するドッキングソフトウェアです。高速フーリエ変換（FFT）を使って、2つのタンパク質の相対的な向きと位置を探索し、複合体の構造候補をスコアの高い順に出力します。
+
+CPUとNVIDIA GPUに対応し、各ノード内ではOpenMPで計算を並列化します。多数のタンパク質ペアをまとめて計算する場合は、ジョブ表にペアを記載し、MPIを使って複数のノードに処理を分散できます。
 
 [![ライセンス CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
 ![ビルド状況](https://github.com/akiyamalab/MEGADOCK/workflows/Build%20containers/badge.svg?branch=master)
 
 ## 4.2.0での変更点
 
-CPU版とGPU版の両方に独自のFFT実装を導入した。FFTW、cuFFT、CUDA Samplesは不要である。
+CPU版とGPU版の両方に独自のFFT実装を導入しました。これにより、FFTW、cuFFT、CUDA Samplesが不要になりました。
 
-- CPU版はCUDAをインストールしていない環境でもビルド・実行できる。
-- GPU版のビルドにはCUDA Toolkit、GPUでの実行には対応するNVIDIAドライバが必要である。
-- MPI版のビルドには、MPIの開発用ヘッダとC++コンパイララッパー（`mpicxx`）も必要である。
+- CPU版は、CUDAをインストールせずにビルドして実行できます。
+- GPU版のビルドにはCUDA Toolkitが必要です。GPUで実行するには、対応するNVIDIAドライバも必要です。
+- MPI版をビルドする場合は、MPIの開発用ヘッダとC++コンパイララッパー（`mpicxx`）もご用意ください。
 
 ## GPU版の性能
 
-NVIDIA Tesla T4を1基使用した比較で、4.2.0向けに開発したGPU版はドッキング計算を約3.5倍高速化した。271ペアの合計ドッキング時間は2,665.88秒から761.99秒に短縮された。起動から終了までの実時間の合計は2,808.77秒から888.57秒となり、3.16倍の高速化であった。
+NVIDIA Tesla T4を1基使い、タンパク質271ペアのドッキングにかかる時間を比較しました。4.2.0向けに最適化した開発版では、[旧版](https://github.com/akiyamalab/MEGADOCK/commit/87c8432494e0b05daaa17f191c15a56a6840a42d)に比べてドッキング計算が約3.5倍速くなりました。
 
-Protein-Protein Docking Benchmark 5.5の結合状態（bound）の構造271ペアを用い、各ペアにつき3,600回転、`-G 1 -T 1 -t 1` で計測した。[旧版](https://github.com/akiyamalab/MEGADOCK/commit/87c8432494e0b05daaa17f191c15a56a6840a42d)と最適化した開発版を別々のColab T4セッションで各ペア1回ずつ実行し、合計時間の比から高速化率を求めた。開発版では `MD_NATIVE_TABLE=1` を有効にし、検証用の出力も記録した。高速化率はGPU、FFT点数、入力構造によって異なる。
+| 計測区間（271ペアの合計） | 旧版 | 開発版 | 高速化率 |
+| --- | ---: | ---: | ---: |
+| ドッキング計算のみ | 2,665.88秒 | 761.99秒 | 3.50倍 |
+| プログラムの起動から終了まで | 2,808.77秒 | 888.57秒 | 3.16倍 |
+
+計測には、Protein-Protein Docking Benchmark 5.5に収録されている結合状態（bound）の構造を使いました。旧版と開発版のどちらでも `-G 1 -T 1 -t 1` を指定し、各ペアについてリガンドの向きを3,600通り調べました。開発版では `MD_NATIVE_TABLE=1` を設定し、検証用のデータも出力しました。
+
+旧版と開発版は、Google Colabの別々のT4セッションで各ペアにつき1回ずつ実行しました。高速化率は、旧版の合計時間を開発版の合計時間で割った値です。実際の高速化率は、GPUの種類やFFTの点数、入力するタンパク質の構造によって異なります。
 
 ## クイックスタート
 
-x86-64 Linux上で、GNU Make 4.3以上、Python 3.9以上、OpenMP対応のC++17コンパイラを用意する。ソースコードの取得方法と必要なパッケージは[ビルドガイド](doc/BUILD_ja.md)を参照のこと。以下のコマンドはリポジトリのルートディレクトリで実行する。
+ここでは、付属のPDBファイルを使ってドッキング計算を試します。まず、x86-64版のLinux環境にGNU Make 4.3以上、Python 3.9以上、OpenMPに対応したC++17コンパイラを用意してください。ソースコードの取得方法や必要なパッケージについては、[ビルドガイド](doc/BUILD_ja.md)をご覧ください。
+
+お使いの環境に合わせて、GPU版かCPU版のどちらかを選んでください。以下のコマンドは、リポジトリのルートディレクトリ（`Makefile` がある場所）で実行します。
 
 ### GPUを使う場合
 
-`make` の既定値は `USE_GPU=1`、`USE_MPI=0` であり、単一ノード用のGPU版と付属ツールをビルドする。既定のコンパイル対象はNVIDIA T4（`SM=75`）である。別のGPUを使う場合は、計算能力に合わせて `make -j2 SM=80` のように指定する。
+`make` を実行すると、既定の設定（`USE_GPU=1`、`USE_MPI=0`）で単一ノード用のGPU版と付属ツールをビルドします。
+
+次の例では、NVIDIA T4向けの既定値（`SM=75`）を使います。ほかのGPUをお使いの場合は、そのGPUのCompute Capabilityに合わせて `SM` を指定してください。たとえば、Compute Capabilityが8.0の場合は、最初の行を `make -j2 SM=80` に変更します。
 
 ```sh
 make -j2
@@ -38,7 +51,7 @@ MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
 
 ### CPUのみを使う場合
 
-CUDAを使わずにCPU版をビルドするには、`make cpu` または `make USE_GPU=0` を実行する。
+CPU版は `make cpu` または `make USE_GPU=0` でビルドできます。次の例では、OpenMPのスレッド数を2に設定して実行します。
 
 ```sh
 make -j2 cpu
@@ -46,7 +59,13 @@ make -j2 cpu
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
 ```
 
-いずれの例も、付属の構造データを使って24通りの回転を調べ、上位10件を `gpu.out` または `cpu.out` に出力する。`-r 24` を省略すると、既定の3,600通りの回転を調べる。`make test` ではCPU版のサンプル計算、引数の処理、出力の互換性を確認できる。
+### 計算結果の確認
+
+どちらの例でも、動作確認のためにリガンドの向きを24通りに絞り、スコアの高い順に10件の候補を出力します。既定の3,600通りの向きで計算するには、`-r 24` を省略してください。
+
+計算結果は、GPU版では `gpu.out`、CPU版では `cpu.out` に保存されます。各候補の立体構造をPDBファイルに書き出す方法は、コマンドガイドの「[デコイの生成](doc/README_ja.md#デコイの生成)」をご覧ください。
+
+`make test` を実行すると、CPU版でのサンプル計算に加えて、引数の処理や出力の互換性も確認できます。
 
 ### ビルド対象の一覧
 
@@ -59,8 +78,8 @@ OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -
 
 ## ドキュメント
 
-- [ビルドガイド](doc/BUILD_ja.md)　コンパイラの指定、旧版からの移行、FFTの設定、動作テスト
-- [コマンドガイド](doc/README_ja.md)　実行例、オプション、MPIジョブ表、付属ツール
+- [ビルドガイド](doc/BUILD_ja.md)では、コンパイラの指定方法、旧版からの移行手順、FFTの設定、テスト方法を説明しています。
+- [コマンドガイド](doc/README_ja.md)では、実行例を交えながら、各オプションの意味、MPIのジョブ表の書き方、付属ツールの使い方を説明しています。
 - [Dockerイメージのビルドと実行（英語）](doc/README_for_docker.md)
 - [Docker Hub](https://hub.docker.com/r/akiyamalab/megadock/)
 
@@ -71,17 +90,17 @@ OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -
 
 ## 旧バージョン
 
-[MEGADOCKのアーカイブ](http://www.bi.cs.titech.ac.jp/megadock/archives/)
+過去のバージョンは、[MEGADOCKのアーカイブ](http://www.bi.cs.titech.ac.jp/megadock/archives/)から入手できます。
 
 ## ライセンス
 
-MEGADOCKのライセンスはCC BY-NC 4.0である。詳細は[LICENSE](LICENSE)を参照のこと。
+MEGADOCKは、CC BY-NC 4.0のもとで公開しています。詳しくは[LICENSE](LICENSE)をご覧ください。
 
-本ソフトウェアおよびその派生物を営利目的で利用するには、事前に正式な許諾を得る必要がある。商用利用を検討する場合は、東京工業大学発ベンチャーの[Ahead Biocomputing, Co. Ltd.](https://ahead-biocomputing.co.jp/en/)が提供する有償ライセンスについて開発元に問い合わせること。
+MEGADOCKやその派生物を営利目的で利用するには、事前に正式な許諾を得る必要があります。商用利用をご検討の方は、MEGADOCKの開発元までお問い合わせください。東京工業大学発ベンチャーの[Ahead Biocomputing, Co. Ltd.](https://ahead-biocomputing.co.jp/en/)が提供する有償ライセンスをご案内します。
 
 ## 研究助成
 
-本研究の一部は、JSPS科研費 基盤研究（A）（課題番号24240044）の助成を受けたものである。
+本研究の一部は、JSPS科研費の基盤研究（A）（課題番号24240044）の助成を受けて実施しました。
 
 ---
 
