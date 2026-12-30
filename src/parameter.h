@@ -90,7 +90,7 @@ private:
     map<string,float>     _Charmmc;
     map<string,float>     _ACE;
 protected:
-    virtual void          usage();
+    virtual void          usage(int status = 1);
     virtual void          default_param();
     virtual void          pdb_step();
     virtual void          parameter_set();

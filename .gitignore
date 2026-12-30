@@ -1,0 +1,10 @@
+/bin/
+/work/build/
+/megadock
+/megadock-gpu
+/megadock-dp
+/megadock-gpu-dp
+/decoygen
+/calcrg
+/megadock_calc_time_log.csv
+__pycache__/

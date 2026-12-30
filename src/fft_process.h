@@ -25,15 +25,15 @@
 #include "ligand.h"
 #include "receptor.h"
 
-#ifdef CUFFT
-#include "helper_cuda.h"
-#include "cufft.h"
+#ifdef MD_GPU_FFT
+#include "md_cuda_check.h"
+#include <cuComplex.h>
 //#include <thrust/device_vector.h>
 //#include <thrust/device_ptr.h>
 
 #endif
 
-#include "fftw3.h"
+#include "md_host.h"
 
 using namespace std;
 
@@ -47,20 +47,35 @@ class FFTProcess
 private:
     FFTProcess(FFTProcess &c) {}
     const FFTProcess & operator=(const FFTProcess &c);
-#ifdef CUFFT
+#ifdef MD_GPU_FFT
     //host side
-    cufftHandle *cufft_plan;
-    cufftResult *cufft_result;
-    cufftComplex *CUFFTin_host;
-    cufftComplex *CUFFTout_host;
+    float2 *DeviceIn_host;
+    float2 *DeviceOut_host;
     float **top_score_host;
     int   **top_index_host;
 
     //device side
-    cufftComplex **CUFFTin_gpu;
-    cufftComplex **CUFFTout_gpu;
+    float2 **DeviceIn_gpu;
+    float2 **DeviceOut_gpu;
     float **_FFT_rec_r_gpu;
     float **_FFT_rec_i_gpu;
+    struct RotationResult {
+        float score;
+        int index;
+    };
+    int split_yz=0;
+    bool use_zmax=false;
+    int xmode = 0; int rescore_mode=0, sparse_count=0; float2 *direct_rec=nullptr; double *direct_partial=nullptr;
+    unsigned gpu_mask = 0;
+    unsigned fft_variant = 0;
+    int tune_mode = 0;
+    bool reset_on_pack = false;
+    // Negative selects the original OpenMP work distribution.
+    int cpu_tail = -1;
+    RotationResult *rotation_results;
+    float2 *planes=nullptr;
+    float4 *packed_receptor;
+    float2 *inverse_input;
     float **top_score_gpu;
     int   **top_index_gpu;
 
@@ -79,13 +94,10 @@ private:
     float **ligand_rotation_angle_gpu;
 
 
-#endif /* CUFFT */
+#endif /* MD_GPU_FFT */
 
-    fftwf_plan *plan_fftw_forward;
-    fftwf_plan *plan_fftw_inverse;
 
-    fftwf_complex         *_FFTWin; 
-    fftwf_complex         *_FFTWout;
+    HostComplex         *_HostOut;
 
     CPUTime           *_cputime;
     Parallel          *_parallel;
@@ -101,10 +113,16 @@ private:
 protected:
     virtual void              alloc_fft();
 public:
+    bool                  cpu_correlation(size_t myid2);
     virtual void          fft3d(const float &theta, size_t myid2);
     FFTProcess(CPUTime *pcputime,Parallel *pparallel,Parameter *pparameter, Receptor *preceptor, Ligand *pligand)
         : _cputime(pcputime),_parallel(pparallel),_parameter(pparameter),_receptor(preceptor),_ligand(pligand) {
 
+#ifdef MD_GPU_FFT
+        rotation_results = NULL;
+        packed_receptor = NULL;
+        inverse_input = NULL;
+#endif
 #ifdef DEBUG
         cout << "Constructing FFTProcess.\n";
 #endif
@@ -118,18 +136,16 @@ public:
         delete [] _FFT_rec_r;
         delete [] _FFT_rec_i;
 
-#ifdef CUFFT
+#ifdef MD_GPU_FFT
         //host side
-        delete [] cufft_plan;
-        delete [] cufft_result;
-        delete [] CUFFTin_host;
-        delete [] CUFFTout_host;
+        delete [] DeviceIn_host;
+        delete [] DeviceOut_host;
         delete [] top_score_host;
         delete [] top_index_host;
 
         //device side
-        delete [] CUFFTin_gpu;
-        delete [] CUFFTout_gpu;
+        delete [] DeviceIn_gpu;
+        delete [] DeviceOut_gpu;
         delete [] _FFT_rec_r_gpu;
         delete [] _FFT_rec_i_gpu;
         delete [] top_score_gpu;
@@ -153,12 +169,7 @@ public:
 
 #endif
 
-        delete [] plan_fftw_forward;
-        delete [] plan_fftw_inverse;
-
-        fftwf_free(_FFTWin);
-        fftwf_free(_FFTWout);
-        fftwf_cleanup();
+        delete [] _HostOut;
 
         vector< vector<SortScore> > tmp1;
         vector<SortScore> tmp2;
@@ -167,7 +178,10 @@ public:
     }
     virtual void      alloc_array(const int &num_fft);
     virtual void      receptor_fft(float *grid_r,float *grid_i);
-#ifdef CUFFT
+#ifdef MD_GPU_FFT
+    int hybrid_cpu_count() const { return cpu_tail; }
+    void hybrid_rescore(int angle, const float *lr, const float *li);
+    void begin_rotation_results();
     virtual void      cuda_fft(float *grid_r,float *grid_i,float *grid_coord,float *atom_coord_rotated,float *theta, size_t myid2);
     virtual void      ligand_voxelization_on_gpu(float *theta, size_t myid2);
     virtual void      ligand_data_transfer_gpu(float *grid_coord);

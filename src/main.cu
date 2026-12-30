@@ -12,15 +12,14 @@
 //
 //============================================================================//
 
-#include <string.h>
+#include <algorithm>
 #include "cpu_time.h"
 #include "control.h"
 
-#ifdef CUFFT
-#include <helper_cuda.h>
-#define VERSION "4.1.3 for GPU & "
+#ifdef MD_GPU_FFT
+#define VERSION "native FFT build for GPU & "
 #else
-#define VERSION "4.1.3 for CPU & "
+#define VERSION "native FFT build for CPU & "
 #endif
 
 #ifdef MPI_DP
@@ -29,7 +28,6 @@
 #define VTEXT "single node"
 #endif
 
-#define LASTUPDATED "26 March, 2019"
 
 //============================================================================//
 #ifdef MPI_DP
@@ -46,75 +44,27 @@ int main(int argc, char *argv[])
     struct timeval et1, et2;
     struct timeval et3, et4;
     int nproc2 = 0;
-    int device_count_gpu = 0;
 
     gettimeofday(&et1,NULL);
     gettimeofday(&et3,NULL);
 
 
-    cout << " MEGADOCK ver. "<< VERSION << VTEXT <<  endl;
-    cout << "      megadock@bi.c.titech.ac.jp   lastupdated: " << LASTUPDATED << endl;
+    cout << " MEGADOCK "<< VERSION << VTEXT <<  endl;
     cout << endl;
 
     _cputime = new CPUTime();
     _cputime->initialize();
 
 #ifdef _OPENMP
-    #pragma omp parallel
-    {
-        nproc2 = omp_get_num_threads();
-        if(omp_get_thread_num() == 0) {
-            cout << "# Using OpenMP parallelization: " << nproc2 << " threads." << endl;
-        }
-    }
-    //printf("#OpenMP version %d\n", _OPENMP);
+    // Avoid a racy shared store and starting the entire team before -T is parsed.
+    nproc2 = std::min(omp_get_max_threads(), omp_get_thread_limit());
+    cout << "# OpenMP worker limit: " << nproc2 << endl;
 #else
     nproc2 = 1;
 #endif //#ifdef _OPENMP
 
-#ifdef CUFFT
-    int nogpu_flag = 0;
-    for (int num = 0; num < (argc-1); ++num) {
-        if(!strcmp(argv[num], "-G")) {
-            if(argv[num+1] != NULL) {
-                if(atoi(argv[num+1]) == 0) {
-                    nogpu_flag = 1;
-                }
-            }
-        }
-    }
-
-    if(nogpu_flag != 1) {
-        checkCudaErrors( cudaGetDeviceCount(&device_count_gpu) );
-        if (device_count_gpu == 0) {
-            fprintf(stderr, "GPU Error: no devices supporting CUDA.\n");
-            exit(-1);
-        }
-
-        cudaDeviceProp deviceProp;
-        checkCudaErrors( cudaGetDeviceProperties(&deviceProp, 0));
-        if (deviceProp.major < 1) {
-            fprintf(stderr, "GPU Error: device does not support CUDA.\n");
-            exit(-1);
-        }
-
-        cudaSetDeviceFlags(cudaDeviceMapHost);
-        fprintf(stdout, "# Using CUDA device %d: %s\n", 0, deviceProp.name);
-        cudaSetDevice(0);
-        //fprintf(stdout, "# Init CUDA device OK.\n");
-
-        int cufft_version;
-        cufftGetVersion(&cufft_version);
-        printf("# CUFFT version : %d\n", cufft_version);
-    }
-#endif
-
     _parallel = new Parallel(nproc2);
-    _parallel->num_gpu(device_count_gpu); 
-
-#ifdef CUFFT
-    printf("# Number of available [threads / GPUs] : [%d / %d]\n",nproc2,device_count_gpu);
-#endif
+    _parallel->num_gpu(0);
 
     gettimeofday(&et4,NULL);
     _cputime->t1_initialize += (et4.tv_sec-et3.tv_sec + (float)((et4.tv_usec-et3.tv_usec)*1e-6));

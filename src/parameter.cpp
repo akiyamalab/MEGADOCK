@@ -13,6 +13,9 @@
 //============================================================================//
 
 #include "parameter.h"
+#include <climits>
+#include <cmath>
+#include <cstdlib>
 
 #include <string>
 using namespace std;
@@ -100,6 +103,7 @@ void Parameter::initialize(int argc,char *argv[])
             break;
         case 't':
             _Num_sort = atoi(optarg);
+            if(_Num_sort<1) { cerr << "-t must be positive" << endl; exit(2); }
             cout << "# Set number of scores per one angle = " << _Num_sort << endl;
             break;
         case 'E':
@@ -138,13 +142,26 @@ void Parameter::initialize(int argc,char *argv[])
             _rPSC_param_lig_core = atof(optarg); // Ligand core
             break;
         case 'F':
-            _Num_fft  = atoi(optarg);
+            {
+                char *end = nullptr;
+                const long n = std::strtol(optarg, &end, 10);
+                // The flattened 3-D indices are signed 32-bit integers.
+                if (end == optarg || *end || n < 0 || n > 1290 || n % 2) {
+                    cerr << "-F must be zero or an even length from 2 to 1290" << endl;
+                    exit(2);
+                }
+                _Num_fft = static_cast<int>(n);
+            }
             _Num_grid = _Num_fft / 2;
-            _Num_fft_flag = 1;
+            _Num_fft_flag = (_Num_fft != 0);
             cout << "# Number of FFT N  = " << _Num_fft << endl;
             break;
         case 'v':
             grid_width    = atof(optarg);
+            if (!std::isfinite(grid_width) || grid_width <= 0) {
+                cerr << "-v must be positive and finite" << endl;
+                exit(2);
+            }
             cout << "# Set voxel size   = " << grid_width << endl;
             break;
 
@@ -156,7 +173,6 @@ void Parameter::initialize(int argc,char *argv[])
                 printf("Please set a positive number (Number of cores).\n");
                 exit(1);
             }
-            omp_set_num_threads(_Num_thread_limit);
             break;
         case 'G':
             _Num_GPU_limit = atoi(optarg);
@@ -222,7 +238,7 @@ void Parameter::initialize(int argc,char *argv[])
             break;
 
         case 'h':
-            usage ();
+            usage (0);
             break;
         default:
             usage ();
@@ -236,7 +252,7 @@ void Parameter::initialize(int argc,char *argv[])
 }
 
 //============================================================================//
-void Parameter::usage()
+void Parameter::usage(int status)
 //============================================================================//
 {
     std::cerr << "\n Usage: megadock -R [receptor.pdb] -L [ligand.pdb] [more options]\n";
@@ -245,7 +261,9 @@ void Parameter::usage()
     std::cerr << "  -O             : output docking detail files\n";
     std::cerr << "  -N integer     : set the number of output predictions (default to 2000)\n";
     std::cerr << "  -t integer     : set the number of predictions per each rotation (default to 1)\n";
-    std::cerr << "  -F integer     : set the number of FFT point (default to none)\n";
+    std::cerr << "  -F integer     : set an even FFT length (0 for automatic selection)\n";
+    std::cerr << "  -G integer     : limit the GPU count (0 for CPU only)\n";
+    std::cerr << "  -T integer     : limit the number of OpenMP workers\n";
     std::cerr << "  -v float       : set the voxel size (default to 1.2)\n";
     std::cerr << "  -D             : set the 6 deg. (54000 angles) of rotational sampling\n";
     std::cerr << "                   (default to none, 15 deg. (3600 angles) of rotational sampling)\n";
@@ -259,7 +277,7 @@ void Parameter::usage()
     std::cerr << "                   (1: rPSC, 2: rPSC+Elec, 3: rPSC+Elec+RDE, default to 3)\n";
     std::cerr << "  -h             : show this message\n" << std::endl;
 
-    exit (-1);
+    exit (status);
 }
 
 //============================================================================//
@@ -393,6 +411,10 @@ void Parameter::parameter_set()
         exit(1);
     }
 
+    if (_Num_sort > INT_MAX / _Num_rot_angles) {
+        cerr << "Too many predictions for the requested rotation count" << endl;
+        exit(2);
+    }
     if( _Num_rot_angles*_Num_sort < _Num_output ) {
         cerr << "#[WARNING] Number of output file was changed from " << _Num_output;
         _Num_output = _Num_rot_angles * _Num_sort;

@@ -1,3 +1,6 @@
+#pragma once
+// MEGADOCK GPU kernels. Derived from Tokyo Institute of Technology, 2020.
+
 /*
  * Copyright (C) 2020 Tokyo Institute of Technology
  */
@@ -6,13 +9,15 @@
 //
 //  Software Name : MEGADOCK
 //
-//  cuda_kernel.cu
+//  voxel.cuh
 //
 //  Contact address : Tokyo Institute of Technology, AKIYAMA Lab.
 //
 //============================================================================//
 
 #include <stdio.h>
+#include <math.h>
+#include <math_constants.h>
 #define   FMAX(a,b)  ( ((a)>(b) ) ? (a) : (b) )
 #define   FMIN(a,b)  ( ((a)>(b) ) ? (b) : (a) )
 
@@ -120,7 +125,7 @@ __global__ void lig_vox_init_grid(int ng3,float *grid_r,float *grid_i)
     }
 }
 
-__global__ void lig_vox_init_fft(int nf3,cufftComplex *lig_in)
+__global__ void lig_vox_init_fft(int nf3,float2 *lig_in)
 {
     const int id  = blockIdx.x * blockDim.x + threadIdx.x;
     if(id < nf3) { //initialize
@@ -131,16 +136,16 @@ __global__ void lig_vox_init_fft(int nf3,cufftComplex *lig_in)
 }
 
 __global__ void ligand_voxel_set(int ng1
-                                 ,cufftComplex *lig_in
+                                 ,float2 *lig_in
                                  ,float *grid_r
-                                 ,float *grid_i)
+                                 ,float *grid_i, bool clear_grid=false,int padded_n=0, float2 *compact=nullptr)
 {
     const int id  = blockIdx.x * blockDim.x + threadIdx.x;
     const int ng2 = ng1 * ng1;
     const int ng3 = ng2 * ng1;
-    const int nf1 = ng1 * 2;
+    const int nf1 = padded_n?padded_n:ng1*2;
     const int nf2 = nf1 * nf1;
-    const int ng1_half = ng1 / 2;
+    const int ng1_half = (nf1-ng1)/2;
     const float surface = 1.0;        // grid-assignment score (protein surface)
 
     //if(id == 0) for(int i=0;i<ng3;i++) if(grid_i[i]!=0.0) printf(" [%03d,%03d,%03d] :  %6.3f\n",i/ng2,i/ng1%ng1,i%ng1,grid_i[i]);
@@ -158,7 +163,11 @@ __global__ void ligand_voxel_set(int ng1
         } else {
             lig_in[idoff] =  make_cuComplex( 0.0, grid_i[id]);
         }
-        //*
+        if(compact){
+            const int m=nf1/2,off=ng1_half-nf1/4;
+            compact[((j+off)*m+i+off)*nf1+k+ng1_half]=lig_in[idoff];
+        }
+        if(clear_grid) { grid_r[id]=0.f; grid_i[id]=0.f; }
     }
 }
 
@@ -225,9 +234,9 @@ __global__ void lig_vox_elec_serial(int ng1,int na,float grid_width,float *_Char
     if(id==0) {
         for( int l = 0 ; l < na ; l++ ) {
             const int l3 = l*3;
-            const int i =(atom_coord_rotated[l3  ] + pad) / grid_width;
-            const int j =(atom_coord_rotated[l3+1] + pad) / grid_width;
-            const int k =(atom_coord_rotated[l3+2] + pad) / grid_width;
+            const int i =FMAX(0,FMIN((atom_coord_rotated[l3  ] + pad) / grid_width,ng1-1));
+            const int j =FMAX(0,FMIN((atom_coord_rotated[l3+1] + pad) / grid_width,ng1-1));
+            const int k =FMAX(0,FMIN((atom_coord_rotated[l3+2] + pad) / grid_width,ng1-1));
             //printf(" [%5d] [x:%12.8f,y:%12.8f,z:%12.8f] [pad:%6.3f], [%3d,%3d,%3d] \n",l,atom_coord_rotated[l3  ],atom_coord_rotated[l3+1],atom_coord_rotated[l3+2],pad,i,j,k);
             //printf(" [%5d] [x:%8.0f,y:%8.0f,z:%8.0f] [pad:%6.3f], [%3d,%3d,%3d] \n",l,atom_coord_rotated[l3  ],atom_coord_rotated[l3+1],atom_coord_rotated[l3+2],pad,i,j,k);
 
@@ -239,151 +248,122 @@ __global__ void lig_vox_elec_serial(int ng1,int na,float grid_width,float *_Char
 }
 
 
-__device__ void lig_vox_surface_cut_TtoO(int ng3, float delta, float *grid_r)
+__global__ void lig_calc_dis_local(int na,int ng,int span,float width,
+    float *xd,float *yd,float *zd,const float *grid,const float *atoms)
 {
-    // Temporary score to Open space score
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-    const float swollen_surface = -8888.0; // temporary score for swollen ligand surface
-    if(id < ng3) {
-        if(grid_r[id]==swollen_surface) { 
-            grid_r[id]=0.0;
-        }
+    const int id=blockIdx.x*blockDim.x+threadIdx.x;
+    if(id>=na*span)return;
+    const int atom=id/span, offset=id%span;
+    const int radius=(2.4+width-0.01)/width;
+    float *tables[3]={xd,yd,zd};
+    for(int axis=0;axis<3;++axis) {
+        const int center=atoms[3*atom+axis]/width+ng/2;
+        const int lo=FMAX(center-radius,0),hi=FMIN(center+radius+1,ng);
+        float d=0.0f;
+        if(lo+offset<hi) { d=atoms[3*atom+axis]-grid[lo+offset];d*=d; }
+        tables[axis][id]=d;
     }
 }
 
-__global__ void convolution_gpu(int nf3, float *rec_r, float *rec_i, cufftComplex *lig_out, cufftComplex *lig_in)
+__global__ void lig_vox_fill_local(int ng,int na,int span,float delta,
+    const float *radius2,const float *xd,const float *yd,const float *zd,
+    const float *atoms,float *grid,float width,int warp_mode)
 {
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-
-    if(id<nf3) {
-        const float lig_r = lig_out[id].x;
-        const float lig_i = lig_out[id].y;
-
-        lig_in[id] =  make_cuComplex( rec_r[id]*lig_r + rec_i[id]*lig_i, rec_r[id]*lig_i - rec_i[id]*lig_r);
-        //lig_in[id].x = rec_r[id]*lig_r + rec_i[id]*lig_i;
-        //lig_in[id].y = rec_r[id]*lig_i - rec_i[id]*lig_r;
-    }
-}
-
-__global__ void max_pos_single(int nf3, cufftComplex *out, float *score, int *pos)
-{
-    //blockDim.x = nThreads
-    //score[nBlocks], pos[nBlocks] (nBlocks = nf3 / nThreads)
-    //sdata[nThreads]
-    extern __shared__ float sdata[];
-    float mscore;
-
-    const int thr_id  = threadIdx.x;
-    const int nThreads = blockDim.x;
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-
-    if(id < nf3) {
-        mscore = sdata[thr_id] = cuCrealf(out[id])/nf3;
-        __syncthreads();    //all threads set sdata[thr_id]
-
-        //reduction
-        for(int offset = nThreads / 2; offset > 0; offset /= 2) {
-            if (thr_id < offset) {
-                sdata[thr_id] = FMAX(sdata[thr_id],  sdata[thr_id +  offset]);
-            }
-            __syncthreads();
+    const int thread=blockIdx.x*blockDim.x+threadIdx.x;
+    const int atom=warp_mode?thread/32:thread;
+    if(atom>=na)return;
+    const int lane=warp_mode?thread%32:0;
+    const int radius=(2.4+width-0.01)/width;
+    const int cx=atoms[3*atom]/width+ng/2;
+    const int cy=atoms[3*atom+1]/width+ng/2;
+    const int cz=atoms[3*atom+2]/width+ng/2;
+    const int ia=FMAX(cx-radius,0),ib=FMIN(cx+radius+1,ng);
+    const int ja=FMAX(cy-radius,0),jb=FMIN(cy+radius+1,ng);
+    const int ka=FMAX(cz-radius,0),kb=FMIN(cz+radius+1,ng);
+    const int lc=atom*span;
+    if(warp_mode) {
+        const int ny=jb-ja,nz=kb-ka;
+        if(ib<=ia||ny<=0||nz<=0)return;
+        for(int q=lane;q<(ib-ia)*ny*nz;q+=32) {
+            int i=q/(ny*nz),j=(q/nz)%ny,k=q%nz;
+            if(xd[lc+i]>radius2[atom])continue;
+            const float d2=xd[lc+i]+yd[lc+j];
+            if(d2>radius2[atom])continue;
+            const float d3=d2+zd[lc+k];
+            if(d3<radius2[atom])grid[((ia+i)*ng+ja+j)*ng+ka+k]=delta;
         }
-
-        if (mscore == sdata[0]) {//mscore specify position of max score
-            score[blockIdx.x] = sdata[0];
-            pos[blockIdx.x] = id;
-            //printf("   BLOCK ID:%d, sdata[0]=%f, pos=%d\n",blockIdx.x,sdata[0],id);
-        }
-    }
-}
-
-__global__ void max_pos_multi_set(int nf3, cufftComplex *out, float *temp_score, int *temp_index)
-{
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-    if(id < nf3) {
-        temp_score[id] = out[id].x;
-        temp_index[id] = id;
-    }
-}
-
-//, std::vector<cufftComplex> *temp_result , thrust::vector<cufftComplex> *temp_result
-//thrust::device_ptr<cufftComplex> *temp_result cufftComplex *temp_result,thrust::device_ptr<cufftComplex> temp_result
-__global__ void max_pos_multi(int nf3, cufftComplex *out, float *score, int *pos,const int num_sort,const int offset)
-{
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-    if (id < offset) {
-        if (out[id].x < out[id+offset].x) {
-            out[id].x = out[id+offset].x;
-            out[id].y = out[id+offset].y;
-        }
-        /*
-        if(id==0) {
-            for(int i=0; i<num_sort*2; i++) printf(" id=%d, %f %f\n",i,out[i].x/nf3,out[i].y);
-            printf("\n");
-        }
-        //*/
-    }
-    //*/
-}
-
-
-
-/*
-__global__ void max_pos_multi(int nf3, cufftComplex *out, float *score, int *pos,const int num_sort, float *temp_score, int *temp_index)
-{
-    //blockDim.x = nThreads,
-    //score[nBlocks], pos[nBlocks] (nBlocks = nf3 / nThreads)
-    //sdata[nThreads]
-    extern __shared__ float sdata[];
-    float mscore;
-    int offset;
-
-    const int thr_id  = threadIdx.x;
-    const int nThreads = blockDim.x;
-    const int id  = blockIdx.x * blockDim.x + threadIdx.x;
-
-    //*
-    if(id < nf3) {
-        temp_score[id]=cuCrealf(out[id])/nf3;
-        temp_index[id]=id;
-
-
-        /*
-        __syncthreads();    //all threads set sdata[thr_id]
-
-        //reduction
-        for(offset = nThreads / 2; offset > num_sort; ) {
-            offset /= 2;
-            if (thr_id < offset) {
-                sdata[thr_id] = FMAX(sdata[thr_id],  sdata[thr_id +  offset]);
-            }
-            //if(id<1)printf(" id=%d, t=%d, off=%d\n",id,num_sort,offset);
-            __syncthreads();
-        }
-        //if(id<1)printf(" [last] id=%d, t=%d, off=%d\n",id,num_sort,offset);
-
-        //thrust::sort(sdata,sdata+10);
-
-        if(id < num_sort) {
-            if (mscore == sdata[id]) {//mscore specify position of max score (float equality comparison... amari yokunai)
-                score[blockIdx.x] = sdata[0];
-                pos[blockIdx.x] = id;
-                //printf("   BLOCK ID:%d, sdata[0]=%f, pos=%d\n",blockIdx.x,sdata[0],i);
+    } else {
+        for(int i=ia;i<ib;++i) {
+            if(xd[lc+i-ia]>radius2[atom])continue;
+            for(int j=ja;j<jb;++j) {
+                const float d2=xd[lc+i-ia]+yd[lc+j-ja];
+                if(d2>radius2[atom])continue;
+                for(int k=ka;k<kb;++k) {
+                    const float d3=d2+zd[lc+k-ka];
+                    if(d3<radius2[atom])grid[(i*ng+j)*ng+k]=delta;
+                }
             }
         }
-        //*
-        if(temp_score[id] >3000) printf(" id=%d, %f %d\n",id,temp_score[id],temp_index[id]);
     }
-    //*
 }
-//*/
 
+// One warp prepares one atom. Rotation is computed once and broadcast; each
+// lane writes one or more offsets of the packed distance tables.
+__global__ void lig_prepare_local_warp(int na,int ng,int span,float width,
+    float a,float b,float c,const float *original,const float *center,
+    float *rotated,const float *grid,float *xd,float *yd,float *zd)
+{
+    const int thread=blockIdx.x*blockDim.x+threadIdx.x;
+    const int atom=thread/32,lane=thread%32;
+    if(atom>=na)return;
+    float rx=0.0f,ry=0.0f,rz=0.0f;
+    if(lane==0) {
+        const float r11 = cos(a)*cos(c)  -  sin(a)*cos(b)*sin(c);
+        const float r21 = sin(a)*cos(c)  +  cos(a)*cos(b)*sin(c);
+        const float r31 = sin(b)*sin(c);
+        const float r12 = -cos(a)*sin(c)  -  sin(a)*cos(b)*cos(c);
+        const float r22 = -sin(a)*sin(c)  +  cos(a)*cos(b)*cos(c);
+        const float r32 = sin(b)*cos(c);
+        const float r13 = sin(a)*sin(b);
+        const float r23 = -cos(a)*sin(b);
+        const float r33 = cos(b);
+        const float x=original[3*atom]-center[0];
+        const float y=original[3*atom+1]-center[1];
+        const float z=original[3*atom+2]-center[2];
+        rx=r11*x+r12*y+r13*z;
+        ry=r21*x+r22*y+r23*z;
+        rz=r31*x+r32*y+r33*z;
+        rotated[3*atom]=rx;rotated[3*atom+1]=ry;rotated[3*atom+2]=rz;
+    }
+    rx=__shfl_sync(0xffffffffu,rx,0);
+    ry=__shfl_sync(0xffffffffu,ry,0);
+    rz=__shfl_sync(0xffffffffu,rz,0);
+    const float coords[3]={rx,ry,rz};
+    float *tables[3]={xd,yd,zd};
+    const int radius=(2.4+width-0.01)/width;
+    for(int axis=0;axis<3;++axis) {
+        const int cell=coords[axis]/width+ng/2;
+        const int lo=FMAX(cell-radius,0),hi=FMIN(cell+radius+1,ng);
+        for(int offset=lane;offset<span;offset+=32) {
+            float d=0.0f;
+            if(lo+offset<hi){d=coords[axis]-grid[lo+offset];d*=d;}
+            tables[axis][atom*span+offset]=d;
+        }
+    }
+}
 
-
-
-
-
-
-
-
-
+// Write every FFT input element exactly once, including the zero padding.
+__global__ void ligand_voxel_pack_full(int ng,int n,float2 *output,
+    const float *real,const float *imag)
+{
+    const int id=blockIdx.x*blockDim.x+threadIdx.x;
+    const int off=(n-ng)/2,volume=n*n*n;
+    if(id>=volume)return;
+    const int x=id/(n*n)-off,y=(id/n)%n-off,z=id%n-off;
+    float2 value=make_cuComplex(0.0f,0.0f);
+    if(x>=0&&x<ng&&y>=0&&y<ng&&z>=0&&z<ng) {
+        const int src=(x*ng+y)*ng+z;
+        value=make_cuComplex(real[src]==1.0f?real[src]:0.0f,imag[src]);
+    }
+    output[id]=value;
+}

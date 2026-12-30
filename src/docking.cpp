@@ -13,6 +13,11 @@
 //============================================================================//
 
 #include "docking.h"
+#include "md_table.h"
+#ifdef MD_GPU_FFT
+#include "md_cuda_check.h"
+#include <cstring>
+#endif
 
 //============================================================================//
 void Docking::initialize()
@@ -21,8 +26,70 @@ void Docking::initialize()
     const float grid_width = _parameter->grid_width;
 
     _Num_grid = max(_receptor->num_grid(),_ligand->num_grid());
+    if (_Num_grid < 1 || _Num_grid > 645) {
+        cerr << "Grid too large for 32-bit FFT indexing" << endl;
+        exit(2);
+    }
     _parameter->_Num_grid = _Num_grid;
     _parameter->_Num_fft = _Num_grid * 2;
+    const char *pad_fft=getenv("MD_PAD_FFT");
+    // CPU calibration pads the FFT only. Keep the spatial grid and origin.
+    // A user-specified positive -F is always authoritative.
+    // Detail output decodes positions modulo 2*ng1 and forbids extra padding.
+    if (!pad_fft && !_parameter->_Num_fft_flag && !_parameter->detail_output_flag
+        && _parallel->num_gpu()==0) {
+        const int base = _parameter->_Num_fft;
+        const int target = md_pick_grid(base, _parallel->nproc2());
+        if (target >= base && target <= 512 && target % 8 == 0) {
+            _parameter->_Num_fft = target;
+            printf("MD CPU table %d -> %d (spatial grid %d)\n", base, target, _Num_grid);
+        }
+    }
+    // Opt in. An explicit MD_PAD_FFT (including 0) takes precedence.
+    const char *policy=getenv("MD_NATIVE_TABLE");
+    if(!pad_fft && !_parameter->_Num_fft_flag && !_parameter->detail_output_flag && policy && atoi(policy)==1 && _parallel->num_gpu()==1 &&
+       _parallel->nproc2()==1 && _parameter->_Num_sort==1) {
+        const int base=_parameter->_Num_fft;
+        const int grids[]={80,96,112,120,128,144,160,176,192,224,256};
+        if(base>=80) for(int n:grids) if(n>=base) {
+#ifdef MD_GPU_FFT
+            // Keep the original spatial grid. Pad only the transform on T4.
+            if(n==120) {
+                cudaDeviceProp device{};
+                checkCudaErrors(cudaGetDeviceProperties(&device,0));
+                if(std::strcmp(device.name,"Tesla T4")==0) n=128;
+            }
+#endif
+            _parameter->_Num_fft=n;
+            printf("Native table %d -> %d\n",base,n);
+            break;
+        }
+    }
+    if(pad_fft && atoi(pad_fft)) {
+        const int base=_Num_grid*2, target=atoi(pad_fft);
+        const int targets[]={64,72,80,88,96,112,120,128,144,160,176,192,224,256};
+        bool allowed=false;
+        for(int value : targets) if(target==value) allowed=true;
+        if(!allowed || _parameter->detail_output_flag || target<=base || base<56 || base%2 ||
+           _parallel->num_gpu()!=1 || _parallel->nproc2()!=1 || _parameter->_Num_sort!=1){
+            fprintf(stderr,"Unsupported MD_PAD_FFT configuration\n");exit(2);
+        }
+        _parameter->_Num_fft=target;
+        printf("Spatial grid %d padded FFT %d\n",_Num_grid,target);
+    }
+
+    // Validate before allocating any 3-D work buffers.
+    const int n = _parameter->_Num_fft;
+    if (_parallel->num_gpu() && n > 1024) {
+        cerr << "The GPU backend supports FFT lengths up to 1024" << endl;
+        exit(2);
+    }
+    const int points = n * n * n;
+    const int max_results = _parallel->num_gpu() ? 1 + (points - 1) / 512 : points;
+    if (_parameter->_Num_sort > max_results) {
+        cerr << "-t exceeds the available candidates per rotation (" << max_results << ")" << endl;
+        exit(2);
+    }
 
     _fft_process  = new FFTProcess(_cputime,_parallel,_parameter,_receptor,_ligand);
 
@@ -35,7 +102,7 @@ void Docking::initialize()
 void Docking::maxsize_voxel()
 //============================================================================//
 {
-    const int num_fft = _Num_grid * 2;
+    const int num_fft = _parameter->_Num_fft;
     const size_t natom = max(_receptor->num_atoms(),_ligand->num_atoms());
 
     _parameter->_Num_atom_max = natom;
@@ -47,20 +114,17 @@ void Docking::maxsize_voxel()
     const int num_sort  = _parameter->_Num_sort;
     const int num_angle  = _parameter->_Num_rot_angles;
     const size_t nproc2  = _parallel->nproc2();
-    long double fmem;
-    long double imem;
-    const int MB = 1048576; // 1024*1024
-
-    fmem  = nproc2*(ng3*3+natom*3+nag*3) / MB;
-    fmem += nproc2*2*nf3 / MB;
-    fmem += 2*nf3 / MB;
-    fmem += nproc2*4*nf3 / MB;
-    fmem += num_angle*num_sort / MB;
-
-    imem  = nproc2*(ng3*2+natom*4) / MB;
-    imem += 4*num_angle*num_sort / MB;
-
-    long double mb = fmem*4+imem*2;
+    // Working-set estimate in bytes. A single FFT buffer belongs to each
+    // CPU worker, shared receptor data are allocated once per node.
+    const size_t host_slots = nproc2 > size_t(_parallel->num_gpu()) ? nproc2 : 0;
+    size_t bytes = nf3 * sizeof(HostComplex) * (1 + host_slots);
+#ifdef MD_GPU_FFT
+    bytes += 2 * nf3 * sizeof(float2);
+#endif
+    bytes += nproc2 * ((ng3*3 + natom*3 + nag*3) * sizeof(float)
+                        + (ng3*2 + natom*4) * sizeof(int));
+    bytes += size_t(num_angle) * num_sort * (sizeof(float) + 4*sizeof(int));
+    long double mb = bytes / 1048576.0L;
     mb += 10.0;       // margine
     if ( mb < 1000 )
         printf("Memory requirement (/node)  = %.1Lf MB\n",mb); // approximate value
@@ -219,7 +283,7 @@ void Docking::dockz()
     float *each_thread_time;
     loop_count = new int[nproc2];
     each_thread_time = new float[nproc2];
-    struct timeval time_thread[nproc2][2];
+    const bool profile_workers = (_parameter->tem_flag2 == 1);
     for (int i=0; i<nproc2; i++) {
         loop_count[i]=0;
         each_thread_time[i]=0.0;
@@ -227,22 +291,26 @@ void Docking::dockz()
 
     //printf(" [%2d Threads]\n",nproc2);
 
-#ifdef CUFFT
+#ifdef MD_GPU_FFT
     if(num_gpu > 0) {
         gettimeofday(&et1,NULL);
+        _fft_process->begin_rotation_results();
         _fft_process->ligand_data_transfer_gpu(_Grid_coord); //transfer ligand infomation(atom radius, charge, original coord, grid coord)
         gettimeofday(&et2,NULL);
         _cputime->t3_1_1_ligvoxgpu_copy_htod += (et2.tv_sec-et1.tv_sec + (float)((et2.tv_usec-et1.tv_usec)*1e-6));
     }
-#endif //CUFFT
+#endif //MD_GPU_FFT
 
     #pragma omp parallel private(myid2,xyz,theta) num_threads(nproc2) if(nproc2>1) //limit num of procs
     {
         myid2 = omp_get_thread_num();
-        #pragma omp for schedule(dynamic, 1) //dynamic schedule due to processing power diff between CPU and GPU
-        for( int ang = 0 ; ang < _parameter->_Num_rot_angles ; ang++ ) {
-            gettimeofday(&time_thread[myid2][0],NULL);
-            loop_count[myid2]++;
+        // Keep dynamic dispatch for heterogeneous workers. Record counters
+        // locally, once per worker, rather than updating shared lines per pose.
+        int rotations = 0;
+        double worker_seconds = 0;
+        auto rotate_one = [&](int ang) {
+            const double started = profile_workers ? omp_get_wtime() : 0;
+            ++rotations;
             if( !((ang+1)%nc) || _parameter->tem_flag1==1 ) {
                 printf("   >Ligand rotation = %5d / %5d (%2d)\n",ang+1,_parameter->_Num_rot_angles,myid2);
             }
@@ -254,7 +322,7 @@ void Docking::dockz()
             }
 
             if(myid2 < num_gpu) { /* GPU version */
-#ifdef CUFFT
+#ifdef MD_GPU_FFT
                 _fft_process->cuda_fft(&_Fwork[_Memfw*myid2], &_Fwork[_Memfw*myid2+ng3],_Grid_coord,_Mol_coord[myid2],theta,myid2);
 #endif
             } else {
@@ -277,6 +345,13 @@ void Docking::dockz()
 		}
 
 		if(myid2==0) gettimeofday(&et1,NULL); // ligand_fft -----------------------------
+        if (_fft_process->cpu_correlation(myid2)) {
+            // The complete correlation is charged to the ligand FFT counter.
+            if(myid2==0) {
+                gettimeofday(&et2,NULL);
+                _cputime->t3_2_fftprocess_ligand_fft += et2.tv_sec-et1.tv_sec + (et2.tv_usec-et1.tv_usec)*1e-6;
+            }
+        } else {
 		_fft_process->fft3d(-1.0,myid2);
 		if(myid2==0) {
 		    gettimeofday(&et2,NULL);
@@ -299,6 +374,7 @@ void Docking::dockz()
 		    _cputime->t3_4_fftprocess_fft_inverse += (et2.tv_sec-et1.tv_sec + (float)((et2.tv_usec-et1.tv_usec)*1e-6));
 		}
 
+        }
 		if(myid2==0) gettimeofday(&et1,NULL); // score_sort -----------------------------
 		_fft_process->score_sort(myid2);
 		if(myid2==0) {
@@ -309,12 +385,43 @@ void Docking::dockz()
 	    
 	
 
-            gettimeofday(&time_thread[myid2][1],NULL);
-            each_thread_time[myid2] += (time_thread[myid2][1].tv_sec-time_thread[myid2][0].tv_sec + (float)((time_thread[myid2][1].tv_usec-time_thread[myid2][0].tv_usec)*1e-6));
-            //printf("%f\n",(time_thread[myid2][1].tv_sec-time_thread[myid2][0].tv_sec + (float)((time_thread[myid2][1].tv_usec-time_thread[myid2][0].tv_usec)*1e-6)));
+            if (profile_workers) worker_seconds += omp_get_wtime() - started;
+        };
+#ifdef MD_GPU_FFT
+        const int tail = _fft_process->hybrid_cpu_count();
+        if (tail>=0) {
+            const int threads=omp_get_num_threads();
+            const int count=_parameter->_Num_rot_angles, split=count-tail;
+            if (threads<2 && tail>0) {
+                fprintf(stderr,"MD_HYBRID requires an OpenMP CPU helper. Check OMP_DYNAMIC and OMP_THREAD_LIMIT.\n");
+                exit(2);
+            }
+            if (myid2==0) {
+                for(int ang=0;ang<split;++ang) rotate_one(ang);
+            } else {
+                for(int ang=split+myid2-1;ang<count;ang+=threads-1) {
+                    rotate_one(ang);
+                    const float *lr=&_Fwork[_Memfw*myid2];
+                    _fft_process->hybrid_rescore(ang,lr,lr+ng3);
+                }
+            }
+        } else
+#endif
+        {
+            #pragma omp for schedule(dynamic, 1) nowait
+            for(int ang=0;ang<_parameter->_Num_rot_angles;++ang) rotate_one(ang);
         }
+        loop_count[myid2] = rotations;
+        each_thread_time[myid2] = worker_seconds;
     } //#pragma omp parallel private(myid2,xyz,theta)
 
+#ifdef MD_GPU_FFT
+    if(_fft_process->hybrid_cpu_count()>=0) {
+        printf("MD_HYBRID=1 gpu=%d cpu=%d workers=",loop_count[0],_fft_process->hybrid_cpu_count());
+        for(size_t i=0;i<nproc2;++i) printf("%s%d",i?",":"",loop_count[i]);
+        printf("\n");
+    }
+#endif
     gettimeofday(&et1,NULL);
     _fft_process->sort_index(_Fwork,_Iwork);
     gettimeofday(&et2,NULL);
@@ -402,7 +509,7 @@ void Docking::output()
     char      buff[256];
     float     coord[3], coordl[3], theta[3];
 
-    const int nf1 = _Num_grid * 2;
+    const int nf1 = _parameter->_Num_fft;
     const float   grid_width     = _parameter->grid_width;
     const int num_output  = _parameter->_Num_output;
 
@@ -482,7 +589,7 @@ void Docking::output_detail()
     const int ng1 = _Num_grid;
     const int ng2 = ng1 * ng1;
     const int ng3 = ng2 * ng1;
-    const int nf1 = ng1 * 2;
+    const int nf1 = _parameter->_Num_fft;
     const int natom = _ligand->num_atoms();
     const int na3 = natom * 3;
     const float rmsd2_thr =(float) pow(10.0,2.0) * natom;
@@ -904,7 +1011,7 @@ void Docking::output_calc_time_log()
 {
     char buff[4096];
     const int ng1 = _Num_grid;
-    const int nf1 = ng1 * 2;
+    const int nf1 = _parameter->_Num_fft;
     const int num_per_angle = _parameter->_Num_sort;
     const int natom = _ligand->num_atoms();
 

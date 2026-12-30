@@ -29,6 +29,25 @@ void Control::initialize(int argc,char *argv[])
     _parameter->initialize(argc,argv);
     _cputime->record_malloc( sizeof(float)*_parameter->_Num_rot_angles*3 + sizeof(map<string,float>)*(_parameter->_Charmmr.size() + _parameter->_Charmmc.size() + _parameter->_ACE.size()) ); //Rotation angles[], Atom radius, charge, ACE[]
 
+    // Parse the command line before any CUDA calls. This also handles -G0
+    // and allows help and CPU execution on nodes without a visible device.
+#ifdef MD_GPU_FFT
+    if (_parameter->_Num_GPU_limit > 0) {
+        int count = 0;
+        checkCudaErrors(cudaGetDeviceCount(&count));
+        if (!count) {
+            cerr << "No CUDA device available. Use -G 0 for CPU execution." << endl;
+            exit(1);
+        }
+        checkCudaErrors(cudaSetDevice(0));
+        cudaDeviceProp prop{};
+        checkCudaErrors(cudaGetDeviceProperties(&prop, 0));
+        printf("# Using CUDA device 0: %s\n", prop.name);
+        printf("# MDFFT native GPU backend\n");
+        _parallel->num_gpu(count);
+    }
+#endif
+
     // Number of processors limitation
     const int thread_limit = _parameter->_Num_thread_limit;
     const int gpu_limit = _parameter->_Num_GPU_limit;
@@ -40,7 +59,7 @@ void Control::initialize(int argc,char *argv[])
     if(_parallel->num_gpu() > gpu_limit || _parallel->num_gpu() > _parallel->nproc2()) {
         _parallel->num_gpu( min(gpu_limit, (int)_parallel->nproc2()) );
     }
-    printf("# Using %3d CPU cores, %d GPUs\n", _parallel->nproc2(), _parallel->num_gpu());
+    printf("# Using %3zu CPU cores, %d GPUs\n", _parallel->nproc2(), _parallel->num_gpu());
 
     // Receptor
     _receptor = new Receptor(_parameter->_RecPDB_file);
@@ -64,11 +83,14 @@ void Control::initialize(int argc,char *argv[])
             gridtable_11base_normal(ngrid,ngrid_table);
             break;
         case 0:
-            gridtable_fftw_custom(ngrid,ngrid_table);
+            gridtable_cpu_legacy(ngrid,ngrid_table);
             break;
         case 1:
-            gridtable_cufft_custom(ngrid,ngrid_table);
+            gridtable_gpu_legacy(ngrid,ngrid_table);
             break;
+        default:
+            cerr << "Invalid -l option. Choose 0, 1, 7, 11 or 13." << endl;
+            exit(2);
         }
         autogridr(ngrid,ngrid_table);
         autogridl(ngrid,ngrid_table);
@@ -209,7 +231,7 @@ void Control::gridtable_07base_normal(int &ngrid,vector<int> &ngrid_table)
 }
 
 //============================================================================//
-void Control::gridtable_fftw_custom(int &ngrid,vector<int> &ngrid_table)
+void Control::gridtable_cpu_legacy(int &ngrid,vector<int> &ngrid_table)
 //============================================================================//
 {
 
@@ -250,7 +272,7 @@ void Control::gridtable_fftw_custom(int &ngrid,vector<int> &ngrid_table)
 }
 
 //============================================================================//
-void Control::gridtable_cufft_custom(int &ngrid,vector<int> &ngrid_table)
+void Control::gridtable_gpu_legacy(int &ngrid,vector<int> &ngrid_table)
 //============================================================================//
 {
 
@@ -502,7 +524,7 @@ void Control::execute()
 
     const int ng1 = _parameter->_Num_grid;
     const int ng3 = ng1*ng1*ng1;
-    const int nf1 = ng1*2;
+    const int nf1 = _parameter->_Num_fft;
     const int nf3 = nf1*nf1*nf1;
     const int nproc2 = _parallel->nproc2();
     const int natom = _parameter->_Num_atom_max;
@@ -510,10 +532,10 @@ void Control::execute()
     const size_t _Memfw = ng3*3+natom*3+nag*3;
     const size_t _Memiw = ng3*2+natom*4;
 
-    //delete docking include delete fft_process, _FFT_rec_r/i[nf3], _FFTWin/out[nf3*nproc2]
-    _cputime->record_free( sizeof(float)*nf3*2 + sizeof(fftwf_complex)*nf3*2*nproc2);
-#ifdef CUFFT
-    _cputime->record_free( sizeof(cufftComplex)*nf3*2 ); //_in/outBuf
+    //delete docking include delete fft_process, _FFT_rec_r/i[nf3], _HostOut[nf3*nproc2]
+    _cputime->record_free(sizeof(float)*nf3*2 + (_parallel->num_gpu()<nproc2 ? sizeof(HostComplex)*nf3*nproc2 : 0));
+#ifdef MD_GPU_FFT
+    _cputime->record_free( sizeof(float2)*nf3*2 ); //_in/outBuf
 #endif
     _cputime->record_free( sizeof(float)*_Memfw*nproc2 + sizeof(int)*_Memiw*nproc2 ); //_F/Iwork
     delete _docking;
