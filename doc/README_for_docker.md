@@ -1,4 +1,4 @@
-# MEGADOCK with Docker
+# MEGADOCK 4.2.0 with Docker
 
 Build these images from the repository root on Linux x86-64. They use the same
 [Makefile](../Makefile) as a [native build](BUILD.md). MEGADOCK uses its own
@@ -18,6 +18,10 @@ docker build -f Dockerfiles/cpu/Dockerfile -t megadock:cpu .
 docker build -f Dockerfiles/gpu/Dockerfile -t megadock:gpu .
 docker build -f Dockerfiles/mpi/Dockerfile -t megadock:mpi .
 ```
+
+Check the version in the CPU image with
+`docker run --rm megadock:cpu megadock --version`. Each image also records
+the version in the `org.opencontainers.image.version` label.
 
 | Image | Command | Make target |
 | --- | --- | --- |

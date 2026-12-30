@@ -38,6 +38,8 @@ def main():
         if run.returncode:
             raise RuntimeError(run.stdout[-3000:])
         log = (directory / "test.log").read_text()
+        if f"MEGADOCK ver. {version} Master Process" not in log:
+            raise RuntimeError("MPI log and executable versions differ")
         complete = re.findall(r"^(\d+)\s+EXEC=1 \(WID=\d+ END=1 RET=0 FILE=0\)$",
                               log, re.MULTILINE)
         if list(map(int, complete)) != list(range(1, len(jobs) + 1)):
@@ -53,6 +55,15 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="megadock-mpi-") as tmp:
         d = Path(tmp)
+        version = None
+        for ranks, flag in [(1, "-V"), (2, "--version")]:
+            cmd = shlex.split(args.mpiexec) + ["-n", str(ranks), str(exe), flag]
+            output = subprocess.check_output(cmd, cwd=d, env=env, text=True, timeout=60)
+            match = re.fullmatch(r"MEGADOCK (\d+\.\d+\.\d+)", output.strip())
+            if not match or (version and version != match[1]) or (d / "master.log").exists():
+                raise RuntimeError(f"Unexpected MPI version output: {output}")
+            version = match[1]
+        print(f"PASS  MPI version {version} on one and two ranks")
         shutil.copytree(ROOT / "data", d / "data")
         lines = (d / "data/SAMPLE.table").read_text().splitlines()
         # A single worker processes multiple jobs with different inputs.

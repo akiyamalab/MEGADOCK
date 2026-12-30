@@ -1,4 +1,4 @@
-# Building MEGADOCK
+# Building MEGADOCK 4.2.0
 
 The CPU and GPU programs use the FFT implementations in this repository.
 They do not link FFTW or cuFFT and they do not include headers from CUDA
@@ -53,6 +53,11 @@ root are symbolic links to files under `bin/`. Copy the files from `bin/` if
 installing the programs elsewhere. Build products live under `work/build/`.
 Use `make clean` to remove them and the generated executables. Use
 `make allclean` to also remove object directories from earlier releases.
+
+Run any of the four programs with `--version` or `-V` alone to check the
+build. For example, `./megadock --version` prints `MEGADOCK 4.2.0`.
+This check needs no input files or GPU. MPI prints the version on rank 0
+and accepts a single rank for this check.
 
 ## Compiler options
 

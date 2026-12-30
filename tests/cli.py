@@ -4,6 +4,7 @@ import argparse
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -47,6 +48,17 @@ def compare(a, b):
             raise RuntimeError(f"Sample differs: {left} vs {right}")
 
 
+def check_version(cwd, exe):
+    version = execute(cwd, [exe, "--version"], CUDA_VISIBLE_DEVICES="").strip()
+    match = re.fullmatch(r"MEGADOCK (\d+\.\d+\.\d+)", version)
+    if not match or execute(cwd, [exe, "-V"], CUDA_VISIBLE_DEVICES="").strip() != version:
+        raise RuntimeError(f"Unexpected version from {exe}: {version}")
+    help_text = execute(cwd, [exe, "-h"], CUDA_VISIBLE_DEVICES="")
+    if f"MEGADOCK ver. {match[1]} " not in help_text or "--version" not in help_text:
+        raise RuntimeError(f"Inconsistent help banner for {exe}")
+    return version
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--gpu", action="store_true", help="also test an available CUDA device")
@@ -59,7 +71,7 @@ def main():
         shutil.copytree(root/"data", d/"data")
         args = ["-R","data/1gcq_r.pdb","-L","data/1gcq_l.pdb",
                 "-r","3","-N","3","-o","result.out","-T","1"]
-        execute(d, [cpu,"-h"])
+        version = check_version(d, cpu)
         for key, value in [("-t","0"),("-F","81"),("-F","-2"),("-F","abc"),
                            ("-F","4096"),("-l","5"),("-v","0")]:
             execute(d, [cpu, *args, key, value], False)
@@ -77,7 +89,8 @@ def main():
         sample(d,cpu,args+["-t","3","-N","9"],80,9)
         print("PASS  CPU, fallback FFT, thread limits, CLI, decoygen")
         if opts.gpu or opts.gpu_host_only:
-            execute(d, [gpu,"-h"], CUDA_VISIBLE_DEVICES="")
+            if check_version(d, gpu) != version:
+                raise RuntimeError("CPU and GPU versions differ")
             for extra in [["-G","0"],["-G0"]]:
                 compare(reference, sample(d,gpu,args+extra,80,3,CUDA_VISIBLE_DEVICES="")[0])
             print("PASS  CUDA binary with hidden devices and -G 0")

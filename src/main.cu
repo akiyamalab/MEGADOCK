@@ -15,17 +15,18 @@
 #include <algorithm>
 #include "cpu_time.h"
 #include "control.h"
+#include "version.h"
 
 #ifdef MD_GPU_FFT
-#define VERSION "native FFT build for GPU & "
+static constexpr char backend[] = "GPU";
 #else
-#define VERSION "native FFT build for CPU & "
+static constexpr char backend[] = "CPU";
 #endif
 
 #ifdef MPI_DP
-#define VTEXT "multiple nodes"
+static constexpr char execution[] = "multiple nodes";
 #else
-#define VTEXT "single node"
+static constexpr char execution[] = "single node";
 #endif
 
 
@@ -37,6 +38,12 @@ int main(int argc, char *argv[])
 #endif
 //============================================================================//
 {
+#ifndef MPI_DP
+    if (megadock_version_requested(argc, argv)) {
+        cout << "MEGADOCK " << MEGADOCK_VERSION << endl;
+        return 0;
+    }
+#endif
     Parallel  *_parallel;
     CPUTime   *_cputime;
     Control   *_control;
@@ -49,7 +56,8 @@ int main(int argc, char *argv[])
     gettimeofday(&et3,NULL);
 
 
-    cout << " MEGADOCK "<< VERSION << VTEXT <<  endl;
+    cout << " MEGADOCK ver. " << MEGADOCK_VERSION << " for " << backend
+         << " & " << execution << " (native FFT)" << endl;
     cout << endl;
 
     _cputime = new CPUTime();

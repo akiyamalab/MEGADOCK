@@ -13,6 +13,7 @@ RUN make -j"${JOBS}" mpi-cpu tools
 
 FROM ubuntu:24.04
 LABEL org.opencontainers.image.source="https://github.com/akiyamalab/MEGADOCK"
+LABEL org.opencontainers.image.version="4.2.0"
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libgomp1 libstdc++6 openmpi-bin openssh-client perl python3 \
     && rm -rf /var/lib/apt/lists/*

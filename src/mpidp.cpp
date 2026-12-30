@@ -17,8 +17,7 @@
 #include <cstring>
 #include <iostream>
 #include "mpidp.h"
-
-#define LASTUPDATED "2014/4/30"
+#include "version.h"
 
 #ifndef SYSTEMCALL
 int application(int argc,char *argv[]);
@@ -39,6 +38,11 @@ int main(int argc,char *argv[])
     stime = MPI_Wtime();
     MPI_Comm_size(MPI_COMM_WORLD,&nproc);
     MPI_Comm_rank(MPI_COMM_WORLD,&myid);
+    if (megadock_version_requested(argc, argv)) {
+        if (myid == 0) cout << "MEGADOCK " << MEGADOCK_VERSION << endl;
+        MPI_Finalize();
+        return 0;
+    }
     if (nproc < 2) {
         if (!myid) cerr << "MPI requires at least two ranks" << endl;
         MPI_Finalize();
@@ -72,9 +76,8 @@ int main(int argc,char *argv[])
             exit(1);
         }
         
-        logout << " MEGADOCK ver. 4.0 Master Process"<< endl;
-        logout << "      megadock@bi.cs.titech.ac.jp   last updated: "
-               << LASTUPDATED << endl << endl;
+        logout << " MEGADOCK ver. " << MEGADOCK_VERSION << " Master Process" << endl;
+        logout << "      megadock@bi.cs.titech.ac.jp" << endl << endl;
         logout << "#RANK = " << nproc << endl;
         
         int nprocess = 1;				// # of processes in one core

@@ -275,6 +275,7 @@ void Parameter::usage(int status)
     std::cerr << "  -b float       : set the rPSC ligand core penalty (default to 1.0)\n";
     std::cerr << "  -f 1/2/3       : set function \n";
     std::cerr << "                   (1: rPSC, 2: rPSC+Elec, 3: rPSC+Elec+RDE, default to 3)\n";
+    std::cerr << "  -V, --version  : print the version and exit (use alone)\n";
     std::cerr << "  -h             : show this message\n" << std::endl;
 
     exit (status);

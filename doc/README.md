@@ -1,7 +1,10 @@
-# Command Guide
+# MEGADOCK 4.2.0 command guide
 
 This guide describes the MEGADOCK command line and sample data.
 See the [build guide](BUILD.md) to compile the CPU, GPU or MPI programs.
+
+Use `--version` or `-V` alone to print the version of any of the four
+programs. The lowercase `-v` option still sets the voxel size.
 
 > Note: The sample input files (`.pdb`, `.table`) are stored in `data` directory.
 

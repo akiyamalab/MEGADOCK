@@ -1,4 +1,4 @@
-# MEGADOCK
+# MEGADOCK 4.2.0
 
 MEGADOCK performs FFT-based protein docking on CPUs and NVIDIA GPUs. It uses
 OpenMP on each node and supports MPI job tables for clusters.
@@ -21,6 +21,7 @@ with OpenMP support. Run the following commands in the repository root.
 
 ```sh
 make -j2 cpu
+./megadock --version
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
 ```
 
