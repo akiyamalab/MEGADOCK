@@ -130,6 +130,7 @@ test: cpu
 	$(PYTHON) tests/cli.py
 	$(PYTHON) tests/pdb_input.py
 	$(PYTHON) tests/mmcif_input.py
+	$(PYTHON) tests/block.py
 	$(PYTHON) tests/decoygen.py
 	$(PYTHON) tests/ppiscore.py
 

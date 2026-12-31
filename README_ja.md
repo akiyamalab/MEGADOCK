@@ -78,6 +78,8 @@ OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -
 ./decoygen pose.cif ligand.cif dock.out 1
 ```
 
+レセプターの[特定の残基をブロックする](doc/README_ja.md#残基のブロック)には、`block` を使います。ファイルの内容からPDB形式とmmCIF形式を自動判定し、入力と同じ形式で標準出力に書き出します。
+
 ドッキング計算では、`ANISOU` などの異方性変位パラメータを使いません。`decoygen` と `block` は、これらのデータを出力から除き、占有率と等方性B因子は保持します。詳しくは、コマンドガイドの「[PDBx/mmCIF形式の入力](doc/README_ja.md#pdbxmmcif形式の入力)」をご覧ください。
 
 ### ビルド対象の一覧

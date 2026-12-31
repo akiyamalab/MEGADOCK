@@ -9,38 +9,237 @@
 #   Contact address : Institute of Science Tokyo, AKIYAMA Lab.
 #
 # =====================================================================
+"""Mark selected receptor residues as BLK in PDB or PDBx/mmCIF coordinates."""
+
+import re
 import sys
+from pathlib import Path
 
-if (len(sys.argv) != 4):
-    print('Usage: $ %s [pdbfile] [chain] [target residue list]' % sys.argv[0])
-    print('')
-    print(' e.g.) $ %s 1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb' % sys.argv[0])
-    print('')
-    print('Note: Target residue list is separated by commas and no spaces.')
-    print('      You can also use hyphen \"-\": \"182-186\" means blocking residues of 182, 183, ..., 186.')
-    print('      Blocked residues are substituted for \'BLK\'.')
-    print('      ANISOU and SIGUIJ records are omitted from the output.')
-    print('      Updated PDB coordinates are written to \"standard output\".')
-    sys.exit(1)
 
-ch = sys.argv[2]
+USAGE = """Usage: block STRUCTURE CHAIN RESIDUES
+  ./block data/1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb
+  ./block receptor.cif AA 182-186,189 > blocked.cif
 
-reslist = []
-resarg = sys.argv[3].split(",")
-for r in resarg:
-    if "-" in r:
-        rseq = r.split("-")
-        for i in range(int(rseq[0]), int(rseq[1])+1):
-            reslist.append(str(i))
-    else:
-        reslist.append(r)
+The input content determines the output format (uncompressed PDB or mmCIF).
+Use author chain IDs and residue numbers when available. Selected residue
+names become BLK. Anisotropic displacement records are omitted.
+If no residue matches, block exits with an error and writes no coordinates.
+"""
 
-with open(sys.argv[1], "r") as fp:
-    for line in fp:
-        record = line[:6]
-        if record in ("ANISOU", "SIGUIJ"):
+
+def selection(spec):
+    """Keep ranges as intervals, including signed residue numbers."""
+    singles, ranges = set(), []
+    for item in spec.split(","):
+        match = re.fullmatch(r"([+-]?[0-9]+)-([+-]?[0-9]+)", item)
+        if match:
+            first, last = map(int, match.groups())
+            if first > last:
+                raise ValueError(f"reversed residue range: {item}")
+            ranges.append((first, last))
+        elif re.fullmatch(r"[+-]?[A-Za-z0-9]+", item):
+            singles.add(item)
+        else:
+            raise ValueError(f"invalid residue selection: {item!r}")
+
+    def selected(number):
+        if number in singles:
+            return True
+        if not ranges or not re.fullmatch(r"[+-]?[0-9]+", number):
+            return False
+        n = int(number)
+        return any(first <= n <= last for first, last in ranges)
+
+    return selected
+
+
+def pdb_edits(text, chain, selected, edits):
+    count = 0
+    for record in re.finditer(r"^(?:ATOM  |HETATM|ANISOU|SIGUIJ).*\n?", text, re.M):
+        line = record[0]
+        if line[:6] in ("ANISOU", "SIGUIJ"):
+            edits.append((record.start(), record.end(), ""))
+        elif len(line.rstrip("\n")) < 26:
+            raise ValueError("truncated PDB atom record")
+        elif line[21] == chain and selected(line[22:26].strip()):
+            edits.append((record.start() + 17, record.start() + 20, "BLK"))
+            count += 1
+    return count
+
+
+# Match whole CIF tokens, not lines. Quotes can contain apostrophes and
+# semicolon-delimited text may contain apparent headers and comments.
+TOKEN = re.compile(
+    r"""#[^\n]*|^;.*?^;(?=\s|$)|'[^\n]*?'(?=\s|$)|"[^\n]*?"(?=\s|$)|(?P<bare>\S+)""",
+    re.ASCII | re.MULTILINE | re.DOTALL,
+)
+
+
+def tokens(text):
+    for token in TOKEN.finditer(text):
+        if token[0].startswith("#"):
             continue
-        if (record in ("ATOM  ", "HETATM") and line[21:22] == ch
-                and line[22:26].strip() in reslist):
-            line = line[:16] + " BLK" + line[20:]
-        print(line.rstrip("\r\n"))
+        if token.lastgroup == "bare":
+            start = token.start()
+            multiline = text[start] == ";" and (start == 0 or text[start-1] == "\n")
+            if multiline or text[start] in "'\"":
+                line = text.count("\n", 0, start) + 1
+                raise ValueError(f"unterminated mmCIF value at line {line}")
+        yield token
+
+
+def control(token):
+    if token is None:
+        return True
+    word = token[0].lower()
+    return word.startswith(("_", "data_", "save_")) or word in ("loop_", "stop_", "global_")
+
+
+def value(token):
+    word = token[0]
+    if word in (".", "?"):
+        return ""
+    return word if token.lastgroup == "bare" else word[1:-1].strip()
+
+
+def atom_editor(tags, loop, chain, selected, edits):
+    """Resolve columns once per atom table. Keep all unedited tokens verbatim."""
+    keys = [t[0].lower() for t in tags]
+    if len(set(keys)) != len(keys) or not all(k.startswith("_atom_site.") for k in keys):
+        raise ValueError("duplicate or mixed mmCIF _atom_site columns")
+    cols = {key.split(".", 1)[1]: i for i, key in enumerate(keys)}
+
+    def columns(field):
+        names = ("auth_" + field, "label_" + field)
+        indexes = [cols[name] for name in names if name in cols]
+        if not indexes:
+            raise ValueError(f"missing _atom_site.{names[0]} or _atom_site.{names[1]}")
+        return indexes
+
+    chains, numbers, names = map(columns, ("asym_id", "seq_id", "comp_id"))
+    group = cols.get("group_pdb")
+    tensors = [i for k, i in cols.items() if k.startswith("aniso_")]
+    types = [cols[k] for k in ("adp_type", "thermal_displace_type") if k in cols]
+    if loop:
+        for i in tensors:
+            edits.append((*tags[i].span(), ""))
+
+    def edit(row):
+        def identifier(indices):
+            for i in indices:
+                field = value(row[i])
+                if field:
+                    return field
+            return ""
+
+        for i in tensors:
+            start = row[i].start() if loop else tags[i].start()
+            edits.append((start, row[i].end(), ""))
+        for i in types:
+            if value(row[i]).lower() in ("uani", "bani"):
+                edits.append((*row[i].span(), "?"))
+        if group is not None and value(row[group]).upper() not in ("", "ATOM", "HETATM"):
+            return 0
+        if identifier(chains) != chain or not selected(identifier(numbers)):
+            return 0
+        for i in names:
+            edits.append((*row[i].span(), "BLK"))
+        return 1
+
+    return edit
+
+
+def cif_edits(text, chain, selected, edits):
+    stream = tokens(text)
+    token = next(stream, None)
+    count = 0
+    while token is not None:
+        key = token[0].lower()
+        if key == "loop_":
+            start = token.start()
+            tags = []
+            token = next(stream, None)
+            while token is not None and token[0].startswith("_"):
+                tags.append(token)
+                token = next(stream, None)
+            if not tags:
+                raise ValueError("mmCIF loop has no columns")
+            category = tags[0][0].lower().split(".", 1)[0]
+            if category not in ("_atom_site", "_atom_site_anisotrop"):
+                continue
+            if category == "_atom_site_anisotrop":
+                if not all(t[0].lower().startswith("_atom_site_anisotrop.") for t in tags):
+                    raise ValueError("mixed mmCIF anisotropic displacement loop")
+                end = tags[-1].end()
+                while not control(token):
+                    end = token.end()
+                    token = next(stream, None)
+                if token is not None and token[0].lower() == "stop_":
+                    end = token.end()
+                    token = next(stream, None)
+                edits.append((start, end, ""))
+                continue
+            edit = atom_editor(tags, True, chain, selected, edits)
+            while not control(token):
+                row = []
+                for _ in tags:
+                    if control(token):
+                        raise ValueError("incomplete mmCIF _atom_site row")
+                    row.append(token)
+                    token = next(stream, None)
+                count += edit(row)
+        elif key.startswith(("_atom_site.", "_atom_site_anisotrop.")):
+            # A single site can be represented by tag/value pairs without loop_.
+            tags, row = [], []
+            while token is not None and token[0].lower().startswith(("_atom_site.", "_atom_site_anisotrop.")):
+                tag = token
+                field = next(stream, None)
+                if control(field):
+                    raise ValueError(f"missing mmCIF value for {tag[0]}")
+                if tag[0].lower().startswith("_atom_site_anisotrop."):
+                    edits.append((tag.start(), field.end(), ""))
+                else:
+                    tags.append(tag)
+                    row.append(field)
+                token = next(stream, None)
+            if tags:
+                count += atom_editor(tags, False, chain, selected, edits)(row)
+        else:
+            token = next(stream, None)
+    return count
+
+
+def main(path, chain, residues):
+    selected = selection(residues)
+    raw = Path(path).read_bytes()
+    if b"\0" in raw or raw.startswith(b"\x1f\x8b"):
+        raise ValueError("expected uncompressed PDB or mmCIF text")
+    text = raw.decode("utf-8-sig", "surrogateescape").replace("\r\n", "\n").replace("\r", "\n")
+    del raw
+    marker = re.search(r"^(?:[ \t]*(data_\S*|loop_|_atom_site\.\S+)(?=\s|$)|ATOM  |HETATM)",
+                       text, re.MULTILINE | re.IGNORECASE)
+    if not marker:
+        raise ValueError("cannot identify PDB or mmCIF atom records")
+    process = cif_edits if marker[1] else pdb_edits
+    # Defer output until the entire input and selection have been checked.
+    edits = []
+    if not process(text, chain, selected, edits):
+        raise ValueError(f"no matching atoms for chain {chain!r} and residues {residues!r}")
+    pos = 0
+    for start, end, replacement in sorted(edits):
+        sys.stdout.buffer.write(text[pos:start].encode("utf-8", "surrogateescape"))
+        sys.stdout.buffer.write(replacement.encode("ascii"))
+        pos = end
+    sys.stdout.buffer.write(text[pos:].encode("utf-8", "surrogateescape"))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["--help"], ["-h"]):
+        print(USAGE, end="")
+    elif len(sys.argv) != 4:
+        sys.exit(USAGE.rstrip())
+    else:
+        try:
+            main(*sys.argv[1:])
+        except (OSError, ValueError) as exc:
+            sys.exit(f"block: {sys.argv[1]}: {exc}")

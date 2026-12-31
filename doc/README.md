@@ -78,14 +78,13 @@ solvent or alternate positions before docking. The reader uses
 `label_atom_id` and `label_comp_id` when the corresponding value is missing.
 In both formats, alternate location IDs are excluded from atom type lookup.
 This corrects the scoring of PDB records with a nonblank column 17 in 4.2.0.
-The separate `block` script accepts PDB only.
 
-Docking ignores anisotropic displacement parameters. `decoygen` omits PDB
-`ANISOU` and `SIGUIJ` records, the mmCIF `_atom_site_anisotrop` category
-and inline `_atom_site.aniso_*` fields. This prevents the original tensors
-from being paired with rotated coordinates. If `adp_type` or
-`thermal_displace_type` specifies `Uani` or `Bani`, the output uses `?`
-for that value. Occupancy and isotropic B factors are preserved.
+Docking ignores anisotropic displacement parameters. `decoygen` and
+[`block`](#blocking-target-residues) omit PDB `ANISOU` and `SIGUIJ` records,
+the mmCIF `_atom_site_anisotrop` category and inline `_atom_site.aniso_*`
+fields. If `adp_type` or `thermal_displace_type` specifies `Uani` or `Bani`,
+the output uses `?` for that value. Occupancy and isotropic B factors are
+preserved.
 
 ## Parameters for docking calculation
 
@@ -263,16 +262,36 @@ done
 
 # Blocking target residues
 
-The Python 3 script `block` marks selected receptor residues with the name
-`BLK` and writes the modified PDB to standard output. Supply a PDB file, a
-chain ID and a comma-separated list of residue numbers without spaces.
-A range such as `182-186` includes both endpoints. Blocking applies only to
-receptor residues. `block` omits `ANISOU` and `SIGUIJ` for all residues,
-including those outside the selected range.
+The Python 3 script `block` renames selected receptor residues to `BLK`.
+It detects uncompressed PDB or PDBx/mmCIF from the file contents and writes
+the same format to standard output. It removes [anisotropic displacement
+data](#pdbxmmcif-input) from all residues, including those outside the
+selected range.
+
+Supply the receptor file, a chain ID and a comma-separated list of residue
+numbers without spaces. A range such as `182-186` includes both endpoints.
 
 ```sh
 ./block data/1gcq_r.pdb B 182-186,189,195-198,204 > blocked.pdb
 ```
+
+For mmCIF, you can use multi-character chain IDs such as `AA`. Save the
+output with a `.cif` or `.mmcif` extension so MEGADOCK can read it.
+
+```sh
+./block receptor.cif AA 182-186,189 > blocked.cif
+./megadock -R blocked.cif -L ligand.mmcif -o dock.out
+```
+
+In the mmCIF `_atom_site` table, `block` uses `auth_asym_id` for the chain
+and `auth_seq_id` for the residue number. Missing values fall back to
+`label_asym_id` and `label_seq_id`, respectively. It updates both
+`auth_comp_id` and `label_comp_id` when present. The script edits matching
+rows in all models. For docking, MEGADOCK uses only the first model in the
+first `_atom_site` table.
+
+If no residue matches, `block` writes a message to standard error, exits
+with a nonzero status and writes no coordinates to standard output.
 
 ----
 
