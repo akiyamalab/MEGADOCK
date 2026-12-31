@@ -41,11 +41,11 @@ cd MEGADOCK
 
 | コマンド | ルートディレクトリに生成される実行ファイル |
 | --- | --- |
-| `make -j2` または `make -j2 gpu SM=75` | `megadock-gpu` |
-| `make -j2 cpu` | `megadock` |
-| `make -j2 mpi-cpu` | `megadock-dp` |
-| `make -j2 mpi-gpu SM=75` | `megadock-gpu-dp` |
-| `make -j2 all SM=75` | `megadock` と `megadock-gpu` |
+| `make` または `make gpu SM=75` | `megadock-gpu` |
+| `make cpu` | `megadock` |
+| `make mpi-cpu` | `megadock-dp` |
+| `make mpi-gpu SM=75` | `megadock-gpu-dp` |
+| `make all SM=75` | `megadock` と `megadock-gpu` |
 | `make tools` | `decoygen` と `calcrg` |
 
 MEGADOCK本体をビルドすると、付属ツールの `decoygen` と `calcrg` も同時にビルドされます。ルートディレクトリに作成されるのは、`bin/` 内の実行ファイルへのシンボリックリンクです。別の場所にインストールする場合は、`bin/` から実行ファイルをコピーしてください。
@@ -80,12 +80,12 @@ MEGADOCK本体をビルドすると、付属ツールの `decoygen` と `calcrg`
 | `SM` | `75` | お使いのGPUのCompute Capabilityに合わせて指定します。たとえば、T4では `75` または `sm_75` を指定します。 |
 | `MD_SMALL_BUILD` | `0` | `1` にすると、CPU向けのSIMDコードを80点と128点のFFTに限って生成し、開発時のビルド時間を短縮できます。 |
 
-生成したFFTカーネルのコンパイルには、数分かかることがあります。メモリが不足する場合は、`-j2` を `-j1` に変更して、ビルドのジョブを1つずつ実行してください。
+生成したFFTカーネルのコンパイルには、数分かかることがあります。
 
 次の例では、CUDA Toolkitのインストール先とホストコンパイラを指定して、GPU版をビルドします。
 
 ```sh
-make -j2 gpu SM=75 CUDA_HOME=/usr/local/cuda CXX=g++-12
+make gpu SM=75 CUDA_HOME=/usr/local/cuda CXX=g++-12
 ```
 
 MPI版のビルドで `CXX` を変更する場合は、`MPICXX` にも、そのコンパイラに対応するMPIラッパーを設定してください。
@@ -100,7 +100,7 @@ GPU版の実行には `libcudart` が、MPI版の実行にはMPIランタイム�
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
   -r 24 -N 10 -o cpu.out
 
-MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+./megadock-gpu -G 1 -T 1 -t 1 \
   -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
 
 OMP_NUM_THREADS=1 mpiexec -n 2 ./megadock-dp -tb data/SAMPLE.table -r 3 -N 1
@@ -125,11 +125,11 @@ OpenMPを使って、リガンドの向きごとに計算を並列化します�
 
 GPU版では、特定の点数に最適化したFFTカーネルと、汎用の混合基数FFTを使い分けます。GPUメモリに収まる範囲で、1軸あたり最大1,024点までの偶数を指定できます。Tesla T4向けには、128〜256点のうち一部の点数に対して、さらに最適化したカーネルを用意しています。
 
-最適化したFFT点数表を使うには、環境変数 `MD_NATIVE_TABLE=1` を設定し、実行時に `-G 1 -T 1 -t 1` を指定してください。この設定では、GPUを1基、ワーカーを1つ使い、各回転で最もスコアの高い候補を1件残します。
+最新のソースコードからビルドした場合、GPUを1基、ワーカーを1つ使い、各回転で上位1件を残す設定（`-G 1 -T 1 -t 1`）では、最適化済みのFFT点数表を既定で使います（`MD_NATIVE_TABLE=1`）。
 
 自動選択した点数が80〜256点の範囲にあるときは、空間格子の大きさを変えずに、FFTの点数だけを表に合わせて調整します。点数を増やす場合は、追加した部分をゼロで埋めます。
 
-`-F` で正の点数を指定した場合や、`-O` で詳細出力を有効にした場合は、この自動調整を行いません。
+この自動調整を無効にするには、環境変数 `MD_NATIVE_TABLE=0` を設定してください。`-F` で正の点数を指定した場合、`-O` で詳細出力を有効にした場合、または `MD_PAD_FFT` を設定した場合（`0` を含みます）も、この点数表は使いません。
 
 `-t` に2以上を指定すると、GPU版では並列処理の各ブロックで最もスコアの高い候補を1件ずつ残し、その中から上位の候補を選びます。浮動小数点演算の丸め誤差によって、スコアがわずかに変わったり、スコアの近い候補の順位が入れ替わったりすることがあります。
 
@@ -155,8 +155,8 @@ GPU版では、特定の点数に最適化したFFTカーネルと、汎用の�
 ### CPU版
 
 ```sh
-make -j2 test
-make -j2 check
+make test
+make check
 ```
 
 `make test` では、付属データを使ったドッキング計算、スカラー版FFTの動作、コマンドライン引数の処理、元素欄を省略したPDBファイルの読み込みを確認します。同じ構造をPDB形式とmmCIF形式で読み込んだときのドッキング結果と、`decoygen` で変換した座標も比較します。`ppiscore` は、外部スコアファイルを使う場合と使わない場合の両方でテストします。
@@ -166,7 +166,7 @@ make -j2 check
 ### MPI版
 
 ```sh
-make -j2 mpi-cpu
+make mpi-cpu
 python3 tests/mpi_smoke.py
 ```
 
@@ -175,7 +175,7 @@ python3 tests/mpi_smoke.py
 ### GPU版
 
 ```sh
-make -j2 cpu gpu SM=75
+make cpu gpu SM=75
 python3 tests/cli.py --gpu
 python3 tests/mmcif_input.py --binary ./megadock-gpu
 ```
@@ -187,7 +187,7 @@ GPUを搭載していないマシンでも、CUDAランタイムがあれば、�
 ```sh
 python3 tests/cli.py --gpu-host-only
 python3 tests/mmcif_input.py --binary ./megadock-gpu --gpu-host-only
-make -j2 mpi-gpu SM=75
+make mpi-gpu SM=75
 python3 tests/mpi_smoke.py --binary ./megadock-gpu-dp --gpu-host-only
 ```
 

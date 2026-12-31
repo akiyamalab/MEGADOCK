@@ -37,19 +37,22 @@ compiler with OpenMP support. Run the commands in the repository root.
 
 Plain `make` builds the single-node GPU program (`USE_GPU=1`, `USE_MPI=0`)
 and the command-line utilities. The default CUDA target is `SM=75` for an
-NVIDIA T4. Set `SM` to match your GPU, for example `make -j2 SM=80`.
+NVIDIA T4. Set `SM` to match your GPU, for example `make SM=80`.
 
 ```sh
-make -j2
+make
 ./megadock-gpu --version
-MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+./megadock-gpu -G 1 -T 1 -t 1 \
   -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
 ```
+
+With the current source build, the GPU example uses the optimized FFT
+length table by default. Set `MD_NATIVE_TABLE=0` to disable it.
 
 For a CPU-only build without CUDA, use `make cpu` or `make USE_GPU=0`.
 
 ```sh
-make -j2 cpu
+make cpu
 ./megadock --version
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
 ```

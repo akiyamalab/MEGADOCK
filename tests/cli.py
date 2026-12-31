@@ -48,6 +48,20 @@ def compare(a, b):
             raise RuntimeError(f"Sample differs: {left} vs {right}")
 
 
+def check_native_table(cwd, gpu, args):
+    # At 1.1 A spacing 1GCQ needs a 44-point spatial grid, hence an 88-point FFT.
+    flags = args + ["-G", "1", "-v", "1.1"]
+    default, _ = sample(cwd, gpu, flags, 96, 3)
+    enabled, _ = sample(cwd, gpu, flags, 96, 3, MD_NATIVE_TABLE="1")
+    compare(default, enabled)
+    sample(cwd, gpu, flags, 88, 3, MD_NATIVE_TABLE="0")
+    sample(cwd, gpu, flags, 88, 3, MD_PAD_FFT="0")
+    sample(cwd, gpu, flags, 112, 3, MD_PAD_FFT="112")
+    for extra in (["-F", "88"], ["-O"], ["-t", "2"], ["-T", "2"]):
+        sample(cwd, gpu, flags + extra, 88, 3)
+    print("PASS  GPU FFT length table default, opt-out and overrides")
+
+
 def check_version(cwd, exe):
     version = execute(cwd, [exe, "--version"], CUDA_VISIBLE_DEVICES="").strip()
     match = re.fullmatch(r"MEGADOCK (\d+\.\d+\.\d+)", version)
@@ -86,6 +100,7 @@ def main():
                            (["-F","80"],{"MD_HOST_ISA":"avx2"})]:
             compare(reference, sample(d,cpu,args+extra,80,3,**env)[0])
         sample(d,cpu,args+["-F","82"],82,3)
+        sample(d,cpu,args+["-v","1.1"],88,3)
         sample(d,cpu,args+["-t","3","-N","9"],80,9)
         print("PASS  CPU, fallback FFT, thread limits, CLI, decoygen")
         if opts.gpu or opts.gpu_host_only:
@@ -95,6 +110,7 @@ def main():
                 compare(reference, sample(d,gpu,args+extra,80,3,CUDA_VISIBLE_DEVICES="")[0])
             print("PASS  CUDA binary with hidden devices and -G 0")
         if opts.gpu:
+            check_native_table(d, gpu, args)
             for n in [80,82,128,144,160,176,192,224,256]:
                 flags = args+["-G","1","-F",str(n)]
                 a, _ = sample(d,gpu,flags,n,3,MD_FFT_VARIANT="0")

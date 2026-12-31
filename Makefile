@@ -60,7 +60,7 @@ kernels: $(LIB)
 tools: decoygen calcrg
 help:
 	@echo 'Default: make gpu (USE_GPU=1 USE_MPI=0). Without CUDA, run make cpu.'
-	@echo 'make [-j2] cpu | gpu | mpi-cpu | mpi-gpu | all | tools | check | test | clean'
+	@echo 'make cpu | gpu | mpi-cpu | mpi-gpu | all | tools | check | test | clean'
 	@echo 'Options: CXX=g++ MPICXX=mpicxx SM=75 CUDA_HOME=/usr/local/cuda MD_SMALL_BUILD=1'
 
 # Keep the documented executables in the source root.

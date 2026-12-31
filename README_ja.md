@@ -40,21 +40,23 @@ NVIDIA Tesla T4を1基使い、タンパク質271ペアのドッキングにか�
 
 `make` を実行すると、既定の設定（`USE_GPU=1`、`USE_MPI=0`）で単一ノード用のGPU版と付属ツールをビルドします。
 
-次の例では、NVIDIA T4向けの既定値（`SM=75`）を使います。ほかのGPUをお使いの場合は、そのGPUのCompute Capabilityに合わせて `SM` を指定してください。たとえば、Compute Capabilityが8.0の場合は、最初の行を `make -j2 SM=80` に変更します。
+次の例では、NVIDIA T4向けの既定値（`SM=75`）を使います。ほかのGPUをお使いの場合は、そのGPUのCompute Capabilityに合わせて `SM` を指定してください。たとえば、Compute Capabilityが8.0の場合は、最初の行を `make SM=80` に変更します。
 
 ```sh
-make -j2
+make
 ./megadock-gpu --version
-MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+./megadock-gpu -G 1 -T 1 -t 1 \
   -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
 ```
+
+最新のソースコードからビルドした場合、上の実行例では既定で最適化済みのFFT点数表を使います。点数表を使わない場合は、環境変数 `MD_NATIVE_TABLE=0` を設定してください。
 
 ### CPUのみを使う場合
 
 CPU版は `make cpu` または `make USE_GPU=0` でビルドできます。次の例では、OpenMPのスレッド数を2に設定して実行します。
 
 ```sh
-make -j2 cpu
+make cpu
 ./megadock --version
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o cpu.out
 ```

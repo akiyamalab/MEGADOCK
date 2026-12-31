@@ -41,7 +41,7 @@
 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o data/1gcq_r-1gcq_l.out
 ```
 
-1基のGPUで最適化済みのFFT点数表を使うには、環境変数 `MD_NATIVE_TABLE=1` を設定し、`-G 1 -T 1 -t 1` を指定してください。CPUワーカーを追加すると、各ワーカーに回転ごとの計算を振り分けるため、別の実装が選ばれることがあります。詳しくは、ビルドガイドの「[FFTの選択](BUILD_ja.md#fftの選択)」をご覧ください。
+最新のソースコードからビルドした場合、`-G 1 -T 1 -t 1` を指定すると、既定でGPU向けに最適化したFFT点数表を使います。点数表を使わない場合は、環境変数 `MD_NATIVE_TABLE=0` を設定してください。CPUワーカーを追加すると、回転ごとの計算を各ワーカーに振り分けるため、この点数表は使いません。詳しくは、ビルドガイドの「[FFTの選択](BUILD_ja.md#fftの選択)」をご覧ください。
 
 ### PDBx/mmCIF形式の入力
 
@@ -155,7 +155,7 @@ mpirun -n 4 -x OMP_NUM_THREADS=8 ./megadock-dp -tb data/SAMPLE.table
 ```sh
 (
   set -e
-  make -j2 cpu
+  make cpu
   run=$(mktemp -d ./megadock-decoys.XXXXXX)
   printf '%s\n' "$run"
   OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
@@ -214,7 +214,7 @@ Python 3スクリプト `block` を使うと、レセプターの特定の残基
 ```sh
 (
   set -e
-  make -j2 cpu
+  make cpu
   run=$(mktemp -d ./megadock-ppi.XXXXXX)
   printf '%s\n' "$run"
   OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \

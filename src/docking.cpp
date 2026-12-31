@@ -45,10 +45,11 @@ void Docking::initialize()
             printf("MD CPU table %d -> %d (spatial grid %d)\n", base, target, _Num_grid);
         }
     }
-    // Opt in. An explicit MD_PAD_FFT (including 0) takes precedence.
-    const char *policy=getenv("MD_NATIVE_TABLE");
-    if(!pad_fft && !_parameter->_Num_fft_flag && !_parameter->detail_output_flag && policy && atoi(policy)==1 && _parallel->num_gpu()==1 &&
-       _parallel->nproc2()==1 && _parameter->_Num_sort==1) {
+    // Enable GPU padding by default. Explicit MD_PAD_FFT (including 0) takes precedence.
+    const char *policy = getenv("MD_NATIVE_TABLE");
+    const bool use_native_table = !policy || atoi(policy) == 1;
+    if (use_native_table && !pad_fft && !_parameter->_Num_fft_flag && !_parameter->detail_output_flag
+        && _parallel->num_gpu() == 1 && _parallel->nproc2() == 1 && _parameter->_Num_sort == 1) {
         const int base=_parameter->_Num_fft;
         const int grids[]={80,96,112,120,128,144,160,176,192,224,256};
         if(base>=80) for(int n:grids) if(n>=base) {

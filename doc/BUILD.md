@@ -46,11 +46,11 @@ builds the single-node GPU program and requires the CUDA Toolkit. Use
 
 | Command | Output in the repository root |
 | --- | --- |
-| `make -j2` or `make -j2 gpu SM=75` | `megadock-gpu` |
-| `make -j2 cpu` | `megadock` |
-| `make -j2 mpi-cpu` | `megadock-dp` |
-| `make -j2 mpi-gpu SM=75` | `megadock-gpu-dp` |
-| `make -j2 all SM=75` | Both single-node programs |
+| `make` or `make gpu SM=75` | `megadock-gpu` |
+| `make cpu` | `megadock` |
+| `make mpi-cpu` | `megadock-dp` |
+| `make mpi-gpu SM=75` | `megadock-gpu-dp` |
+| `make all SM=75` | Both single-node programs |
 | `make tools` | `decoygen` and `calcrg` |
 
 The program targets also build both utilities. The commands in the table
@@ -90,12 +90,11 @@ repository root. The build does not add the current directory to `PATH`.
 | `SM` | `75` | CUDA target, for example `75` or `sm_75` for T4 |
 | `MD_SMALL_BUILD` | `0` | Set to 1 for a shorter development build with SIMD code for 80 and 128 only |
 
-The generated kernels can take several minutes to compile. Lower the job
-count to `-j1` on machines with limited memory. A typical explicit GPU
-configuration is
+The generated kernels can take several minutes to compile. The following
+example specifies the GPU target, CUDA Toolkit directory and host compiler.
 
 ```sh
-make -j2 gpu SM=75 CUDA_HOME=/usr/local/cuda CXX=g++-12
+make gpu SM=75 CUDA_HOME=/usr/local/cuda CXX=g++-12
 ```
 
 Choose a matching MPI wrapper when overriding `CXX`. Ensure that the loader
@@ -109,7 +108,7 @@ add `/usr/local/cuda/lib64` to the runtime library search path if needed.
 OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
   -r 24 -N 10 -o cpu.out
 
-MD_NATIVE_TABLE=1 ./megadock-gpu -G 1 -T 1 -t 1 \
+./megadock-gpu -G 1 -T 1 -t 1 \
   -R data/1gcq_r.pdb -L data/1gcq_l.pdb -r 24 -N 10 -o gpu.out
 
 OMP_NUM_THREADS=1 mpiexec -n 2 ./megadock-dp -tb data/SAMPLE.table -r 3 -N 1
@@ -136,11 +135,16 @@ to available memory. Both CPU and GPU programs accept `-F 0` for automatic
 selection. Explicit positive lengths must be even and large enough for the
 input. FFT memory use grows with the cube of the length.
 
-For one GPU and one worker with `-t 1`, `MD_NATIVE_TABLE=1` enables automatic
-padding to selected FFT lengths between 80 and 256. The spatial grid stays
-unchanged. An explicit positive `-F` or detailed output with `-O` disables
-this padding. Tesla T4 has additional tuned kernels for selected lengths
-from 128 through 256. The GPU path for `-t` greater than one retains one
+With one GPU, one worker and one pose per rotation (`-G 1 -T 1 -t 1`), the
+current source build uses the optimized FFT length table by default
+(`MD_NATIVE_TABLE=1`). For automatically selected lengths from 80 through
+256, MEGADOCK pads the FFT with zeros as needed without changing the spatial
+grid. Set `MD_NATIVE_TABLE=0` to disable this adjustment. A positive `-F`,
+detailed output (`-O`) or an explicit `MD_PAD_FFT` (including `0`) bypasses
+the table.
+
+Tesla T4 has additional tuned kernels for selected lengths from 128
+through 256. The GPU path for `-t` greater than one retains one
 candidate per reduction block before selecting the highest scores. Floating
 point roundoff can change scores or the ordering of closely ranked results.
 
@@ -161,11 +165,11 @@ point roundoff can change scores or the ordering of closely ranked results.
 ## Tests
 
 ```sh
-make -j2 test
-make -j2 check
-make -j2 mpi-cpu
+make test
+make check
+make mpi-cpu
 python3 tests/mpi_smoke.py
-make -j2 gpu SM=75
+make gpu SM=75
 python3 tests/cli.py --gpu
 python3 tests/mmcif_input.py --binary ./megadock-gpu
 ```

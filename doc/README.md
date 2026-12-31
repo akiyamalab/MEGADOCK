@@ -53,9 +53,10 @@ repository root.
 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb -o data/1gcq_r-1gcq_l.out
 ```
 
-For the optimized single-GPU path, set `MD_NATIVE_TABLE=1` and pass
-`-G 1 -T 1 -t 1`. With extra CPU workers, MEGADOCK distributes rotations
-across workers and can select a different path. See the [FFT settings](BUILD.md#fft-selection).
+With `-G 1 -T 1 -t 1`, the current source build uses the optimized GPU FFT
+length table by default. Set `MD_NATIVE_TABLE=0` to disable it. With extra
+CPU workers, MEGADOCK distributes rotations across workers and skips the
+table. See the [FFT settings](BUILD.md#fft-selection).
 
 ## PDBx/mmCIF input
 
@@ -219,7 +220,7 @@ stale `dock.out`.
 ```sh
 (
   set -e
-  make -j2 cpu
+  make cpu
   run=$(mktemp -d ./megadock-decoys.XXXXXX)
   printf '%s\n' "$run"
   OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
@@ -293,7 +294,7 @@ include all predictions.
 ```sh
 (
   set -e
-  make -j2 cpu
+  make cpu
   run=$(mktemp -d ./megadock-ppi.XXXXXX)
   printf '%s\n' "$run"
   OMP_NUM_THREADS=2 ./megadock -R data/1gcq_r.pdb -L data/1gcq_l.pdb \
